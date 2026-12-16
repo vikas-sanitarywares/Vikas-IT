@@ -1,0 +1,25 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./api";
+
+export const useConfig = () =>
+  useQuery({ queryKey: ["config"], queryFn: api.config, staleTime: 60_000, retry: 1 });
+
+export const useSummary = () => useQuery({ queryKey: ["summary"], queryFn: api.summary });
+
+/** All products with their opening / in / out / balance. ~2,200 rows, loaded once and
+ *  filtered, sorted and paged in the browser. */
+export const useProducts = () => useQuery({ queryKey: ["products"], queryFn: api.products, staleTime: 30_000 });
+
+export const useProduct = (id: number) =>
+  useQuery({ queryKey: ["product", id], queryFn: () => api.product(id), enabled: id > 0 });
+
+/** Call after anything that changes stock, so every screen shows fresh numbers. */
+export function useRefreshStock() {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all(
+      ["summary", "products", "product", "ledger", "history", "barcodes"].map((k) =>
+        qc.invalidateQueries({ queryKey: [k] }),
+      ),
+    );
+}
