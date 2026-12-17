@@ -1,0 +1,168 @@
+"""Each branch keeps its own stock; staff only see and record their own branch."""
+import sqlite3
+
+import pytest
+
+from inventory.app import create_app
+
+PW = "admin-test-pass"
+STAFF_PW = "staff-test-pass"
+
+
+@pytest.fixture
+def app(tmp_path):
+    return create_app(str(tmp_path / "t.db"))
+
+
+@pytest.fixture
+def admin(app):
+    a = app.test_client()
+    assert a.post("/api/auth/setup", json={"username": "admin", "password": PW}).status_code == 201
+    r = a.post("/api/products", json={"code": "882IN-NA", "description": "Valve"})
+    assert r.status_code == 201
+    return a
+
+
+def staff(app, admin, username, branch):
+    r = admin.post("/api/users", json={"username": username, "password": STAFF_PW, "branch": branch})
+    assert r.status_code == 201, r.json
+    c = app.test_client()
+    assert c.post("/api/auth/login", json={"username": username, "password": STAFF_PW}).status_code == 200
+    return c
+
+
+def move(c, type_, qty, date="2026-12-16", **kw):
+    reason = "New stock received" if type_ == "IN" else "Customer purchase"
+    kw.setdefault("party", "Test party")
+    kw.setdefault("voucher_no", "V-1")
+    return c.post("/api/movements", json={"type": type_, "reason": reason, "date": date,
+                                          "items": [{"product_id": 1, "qty": qty}], **kw})
+
+
+def balance(c, **headers):
+    return c.get("/api/products/1", headers=headers).json["balance"]
+
+
+def test_two_branches_are_listed(admin):
+    assert admin.get("/api/config").json["branches"] == ["Kakkanad", "Ernakulam"]
+    assert admin.get("/api/auth/status").json["branches"] == ["Kakkanad", "Ernakulam"]
+
+
+def test_staff_see_and_record_only_their_branch(app, admin):
+    k = staff(app, admin, "kavya", "Kakkanad")
+    e = staff(app, admin, "eby", "Ernakulam")
+    assert move(k, "IN", 10).status_code == 201
+    assert move(e, "IN", 3).status_code == 201
+    assert balance(k) == 10 and balance(e) == 3
+    # Each branch's stock limits its own sales.
+    r = move(e, "OUT", 5)
+    assert r.status_code == 409 and "Ernakulam" in r.json["error"]
+    assert move(k, "OUT", 5).status_code == 201
+    assert balance(k) == 5 and balance(e) == 3
+    # History, ledger, summary and the inventory list are per branch.
+    assert {m["branch"] for m in k.get("/api/movements").json["rows"]} == {"Kakkanad"}
+    assert e.get("/api/movements").json["total"] == 1
+    assert e.get("/api/ledger?product_id=1").json["closing"] == 3
+    assert k.get("/api/summary").json["stock"]["units"] == 5
+    assert e.get("/api/products").json[0]["balance"] == 3
+
+
+def test_staff_cannot_reach_another_branch(app, admin):
+    k = staff(app, admin, "kavya", "Kakkanad")
+    move(staff(app, admin, "eby", "Ernakulam"), "IN", 3)
+    # Asking for the other branch, in the header or the body, changes nothing.
+    assert balance(k, **{"X-Branch": "Ernakulam"}) == 0
+    assert move(k, "IN", 2, branch="Ernakulam").status_code == 201
+    assert balance(admin, **{"X-Branch": "Ernakulam"}) == 3
+    assert balance(admin, **{"X-Branch": "Kakkanad"}) == 2
+
+
+def test_admin_chooses_a_branch_or_views_all(admin):
+    k, e = {"X-Branch": "Kakkanad"}, {"X-Branch": "ernakulam"}  # not case-sensitive
+    assert admin.post("/api/movements", headers=k, json={
+        "type": "IN", "reason": "New stock received", "party": "Kohler", "voucher_no": "B1",
+        "items": [{"product_id": 1, "qty": 4}]}).status_code == 201
+    assert admin.post("/api/opening", headers=e, json={"product_id": 1, "qty": 6, "date": "2026-04-01"}).status_code == 200
+    assert balance(admin, **k) == 4 and balance(admin, **e) == 6
+    assert balance(admin) == 10  # all branches together
+    # Recording needs one branch.
+    r = admin.post("/api/movements", json={"type": "IN", "reason": "New stock received", "party": "K", "voucher_no": "B",
+                                           "items": [{"product_id": 1, "qty": 1}]})
+    assert r.status_code == 400 and "branch" in r.json["error"]
+    assert admin.post("/api/opening", json={"product_id": 1, "qty": 1}).status_code == 400
+    r = admin.get("/api/summary", headers={"X-Branch": "Nowhere"})
+    assert r.status_code == 400 and r.json["bad_branch"] is True
+
+
+def test_opening_is_per_branch(admin):
+    k, e = {"X-Branch": "Kakkanad"}, {"X-Branch": "Ernakulam"}
+    admin.post("/api/opening", headers=k, json={"product_id": 1, "qty": 5, "date": "2026-04-01"})
+    admin.post("/api/opening", headers=e, json={"product_id": 1, "qty": 7, "date": "2026-04-01"})
+    admin.post("/api/opening", headers=k, json={"product_id": 1, "qty": 8, "date": "2026-04-01"})  # replace
+    assert balance(admin, **k) == 8 and balance(admin, **e) == 7
+
+
+def test_admin_cannot_delete_another_branchs_entry_from_a_branch_view(admin):
+    e = {"X-Branch": "Ernakulam"}
+    admin.post("/api/opening", headers=e, json={"product_id": 1, "qty": 7, "date": "2026-04-01"})
+    mid = admin.get("/api/movements", headers=e).json["rows"][0]["id"]
+    assert admin.delete(f"/api/movements/{mid}", headers={"X-Branch": "Kakkanad"}).status_code == 403
+    assert admin.delete(f"/api/movements/{mid}", headers=e).status_code == 200
+
+
+def test_entries_saved_without_a_branch_belong_to_the_first(admin, tmp_path):
+    # Entries from before branches existed have a blank branch. They are read
+    # as Kakkanad and left as they are in the database.
+    db = sqlite3.connect(str(tmp_path / "t.db"))
+    db.execute("INSERT INTO movements (product_id, date, type, qty, branch) VALUES (1,'2026-04-01','OPENING',9,'')")
+    db.commit()
+    assert balance(admin, **{"X-Branch": "Kakkanad"}) == 9
+    assert balance(admin, **{"X-Branch": "Ernakulam"}) == 0
+    row = admin.get("/api/movements", headers={"X-Branch": "Kakkanad"}).json["rows"][0]
+    assert row["branch"] == "Kakkanad"
+    assert db.execute("SELECT branch FROM movements").fetchone()[0] == ""
+
+
+def test_staff_need_a_branch_and_moving_them_signs_them_out(app, admin):
+    r = admin.post("/api/users", json={"username": "x", "password": STAFF_PW, "role": "staff"})
+    assert r.status_code == 400 and "branch" in r.json["error"]
+    r = admin.post("/api/users", json={"username": "x", "password": STAFF_PW, "branch": "Nowhere"})
+    assert r.status_code == 400
+    k = staff(app, admin, "kavya", "Kakkanad")
+    uid = [u for u in admin.get("/api/users").json if u["username"] == "kavya"][0]["id"]
+    assert admin.patch(f"/api/users/{uid}", json={"branch": "Ernakulam"}).status_code == 200
+    assert k.get("/api/summary").status_code == 401
+    u = [u for u in admin.get("/api/users").json if u["username"] == "kavya"][0]
+    assert u["branch"] == "Ernakulam"
+    # Making them admin clears the branch: admins choose.
+    assert admin.patch(f"/api/users/{uid}", json={"role": "admin"}).status_code == 200
+    assert [u for u in admin.get("/api/users").json if u["id"] == uid][0]["branch"] == ""
+
+
+def test_older_users_table_gets_the_branch_column(tmp_path):
+    path = str(tmp_path / "old.db")
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, "
+               "name TEXT NOT NULL DEFAULT '', password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'staff', "
+               "active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT '')")
+    db.commit()
+    db.close()
+    create_app(path)
+    cols = [r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(users)")]
+    assert "branch" in cols
+
+
+def test_ledger_import_goes_to_the_chosen_branch(admin):
+    import io
+    import openpyxl
+    wb = openpyxl.Workbook()
+    for r in [["Vikas"], ["Ernakulam"], ["Stock Ledger"], ["From: x To: y    Product: Valve [882IN-NA]"],
+              ["SNo", "Date", "Voucher No", "Branch", "Party", "SKU", "Receipts Quantity", "Issues Quantity", "Balance"],
+              [1, "01-04-2026", "", "", "", "Balance b/f", 5, None, 5],
+              [2, "02-04-2026", "V1", "Kakkanad", "Ravi", "Nos", None, 2, 3]]:
+        wb.active.append(r)
+    buf = io.BytesIO(); wb.save(buf); buf.seek(0)
+    r = admin.post("/api/import/ledger", headers={"X-Branch": "Ernakulam"}, data={"file": (buf, "l.xlsx")})
+    assert r.status_code == 200 and r.json["branch"] == "Ernakulam" and r.json["balance"] == 3
+    assert balance(admin, **{"X-Branch": "Ernakulam"}) == 3
+    assert balance(admin, **{"X-Branch": "Kakkanad"}) == 0

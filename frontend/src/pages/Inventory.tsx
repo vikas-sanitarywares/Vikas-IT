@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, PackageSearch, Plus, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, PackageSearch, Pencil, Plus, Search } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Code, EmptyState, ErrorState, Input, Loading } from "@/components/ui/primitives";
@@ -189,12 +189,17 @@ export default function Inventory() {
                         </TH>
                       );
                     })}
+                    <TH className="w-12"><span className="sr-only">Edit</span></TH>
                   </tr>
                 </thead>
                 <tbody className="[&>tr:last-child>td]:border-b-0">
                   {pageRows.map((p) => (
                     <tr key={p.id} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/inventory/${p.id}`)}>
                       {cols.map((c) => <TD key={c.id} align={c.right ? "right" : "left"}>{cell(p, c.id)}</TD>)}
+                      <TD align="right">
+                        <Button variant="ghost" size="icon-sm" aria-label={`Edit details of ${p.code}`} title="Edit product details"
+                          onClick={(e) => { e.stopPropagation(); setEditing(p); }}><Pencil /></Button>
+                      </TD>
                     </tr>
                   ))}
                 </tbody>

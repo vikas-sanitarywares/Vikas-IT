@@ -9,6 +9,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ProductName, ReasonText } from "@/components/products";
 import { api } from "@/lib/api";
 import { useConfig } from "@/lib/queries";
+import { useAuth } from "@/components/AuthGate";
 import { cn, fmtDate, fmtNum } from "@/lib/utils";
 
 const PAGE = 50;
@@ -16,6 +17,7 @@ const PAGE = 50;
 /** Every stock movement across all products. Read-only. */
 export default function HistoryPage() {
   const config = useConfig();
+  const { branch } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const from = params.get("from") ?? "";
@@ -65,6 +67,7 @@ export default function HistoryPage() {
               { value: "", label: "All" },
               { value: "IN", label: <><ArrowDownToLine />In</>, tone: "in" },
               { value: "OUT", label: <><ArrowUpFromLine />Out</>, tone: "out" },
+              { value: "EARLY", label: "Sold before stock-in" },
             ]}
           />
           {filtered && (
@@ -88,6 +91,7 @@ export default function HistoryPage() {
                   <tr>
                     <TH className="w-28">Date</TH>
                     <TH>Product</TH>
+                    {!branch && <TH className="w-28">Branch</TH>}
                     <TH className="w-24">Direction</TH>
                     <TH className="w-52">Reason</TH>
                     <TH align="right" className="w-20">Qty</TH>
@@ -104,6 +108,7 @@ export default function HistoryPage() {
                           <ProductName p={m} className="font-medium" />
                           <Code className="ml-2 text-slate-500">{m.code}</Code>
                         </TD>
+                        {!branch && <TD>{m.branch}</TD>}
                         <TD>
                           <span className={cn("inline-flex items-center gap-1 text-[12.5px] font-medium", out ? "text-out" : "text-in")}>
                             {out ? <ArrowUpFromLine className="size-3.5" /> : <ArrowDownToLine className="size-3.5" />}

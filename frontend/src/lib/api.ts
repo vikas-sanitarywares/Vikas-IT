@@ -1,7 +1,8 @@
 // Typed access to the Flask API. Every page goes through these functions.
+import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 3;
+export const EXPECTED_API_VERSION = 6;
 
 export type Direction = "IN" | "OUT";
 export type MovementType = "OPENING" | Direction;
@@ -9,7 +10,9 @@ export type MovementType = "OPENING" | Direction;
 export interface Config {
   shop: string;
   place: string;
+  /** The branch this screen works in; "" = all branches (admin only). */
   branch: string;
+  branches: string[];
   today: string;
   products: number;
   reasons?: Record<Direction, string[]>;
@@ -28,6 +31,8 @@ export interface Product {
   stock_out: number;
   balance: number;
   barcodes?: string[];
+  /** From a scan lookup: how many units one scan stands for (a "2P…" box = 2). */
+  scan_units?: number;
 }
 
 export interface Movement {
@@ -43,9 +48,21 @@ export interface Movement {
   created_at: string;
   reason: string;
   remarks: string;
+  /** A sale made before its stock was entered ("Sell anyway"). */
+  early?: boolean;
   code?: string;
   description?: string;
   balance?: number;
+}
+
+/** A product sold before its stock was entered: how many are owed, since when. */
+export interface Waiting {
+  product_id: number;
+  code: string;
+  description: string;
+  owed: number;
+  since: string | null;
+  branch: string;
 }
 
 export interface Summary {
@@ -54,6 +71,7 @@ export interface Summary {
   moved_today: { in: number; out: number };
   stock: { units: number; products: number };
   recent: Movement[];
+  waiting?: Waiting[];
 }
 
 export interface Ledger {
@@ -77,6 +95,57 @@ export interface BarcodeLink {
   description: string;
 }
 
+export type Role = "admin" | "staff";
+
+export interface Me {
+  id: number;
+  username: string;
+  name: string;
+  role: Role;
+  active: boolean;
+  /** Staff: the one branch they work in. Admins: "". */
+  branch: string;
+  session_id: number;
+}
+
+export interface AuthStatus {
+  shop: string;
+  place: string;
+  setup_needed: boolean;
+  branches: string[];
+  user: Me | null;
+  idle_hours: number;
+}
+
+export interface SessionRow {
+  id: number;
+  user_id: number;
+  username: string;
+  name: string;
+  role: Role;
+  branch: string;
+  created_at: string;
+  last_seen: string;
+  user_agent: string;
+  ip: string;
+  current: boolean;
+}
+
+export interface UserRow {
+  id: number;
+  username: string;
+  name: string;
+  role: Role;
+  active: boolean;
+  branch: string;
+  sessions: number;
+  last_seen: string | null;
+  created_at: string;
+}
+
+/** Fired when the server says the session has ended; the sign-in screen listens for it. */
+export const SIGNED_OUT_EVENT = "stock-register:signed-out";
+
 export class ApiError extends Error {
   status: number;
   data: Record<string, unknown>;
@@ -89,8 +158,12 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
+  // The branch an admin chose. Staff always get their own branch; the server ignores this for them.
+  const headers = new Headers(init.headers);
+  const branch = useBranchStore.getState().branch;
+  if (branch) headers.set("X-Branch", branch);
   try {
-    res = await fetch(path, init);
+    res = await fetch(path, { ...init, headers });
   } catch {
     throw new ApiError("Can't reach the stock register. Check that the app window (run.bat) is still open.", 0);
   }
@@ -109,6 +182,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       );
     }
   }
+  if (res.status === 401 && data.signed_out) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+  if (res.status === 400 && data.bad_branch) window.dispatchEvent(new Event(BAD_BRANCH_EVENT));
   if (!res.ok) throw new ApiError(String(data.error || `Something went wrong (${res.status})`), res.status, data);
   return data as T;
 }
@@ -131,9 +206,9 @@ export const api = {
   products: () => request<Product[]>("/api/products?limit=5000"),
   search: (q: string, limit = 20) => request<Product[]>(`/api/products?${qs({ q, limit })}`),
   product: (id: number) => request<Product>(`/api/products/${id}`),
-  updateProduct: (id: number, body: { description?: string; brand?: string }) =>
+  updateProduct: (id: number, body: { description?: string; brand?: string; unit?: string }) =>
     request<Product>(`/api/products/${id}`, json("PATCH", body)),
-  addProduct: (body: { code: string; description: string; brand: string; barcode?: string }) =>
+  addProduct: (body: { code: string; description: string; brand: string; unit?: string; barcode?: string }) =>
     request<Product>("/api/products", json("POST", body)),
   /** Resolves to null when the code / barcode is unknown. */
   lookup: async (code: string) => {
@@ -146,13 +221,16 @@ export const api = {
   },
   saveMovement: (body: {
     type: Direction; reason: string; date: string; party: string; voucher_no: string;
-    remarks: string; branch: string; items: { product_id: number; qty: number }[];
+    remarks: string; items: { product_id: number; qty: number }[];
+    /** Stock out only: sell even though the register shows too little (stock not entered yet). */
+    early?: boolean;
   }) => request<{ saved: number; ids: number[] }>("/api/movements", json("POST", body)),
+  waiting: () => request<Waiting[]>("/api/waiting"),
   deleteMovement: (id: number) => request<{ ok: true }>(`/api/movements/${id}`, { method: "DELETE" }),
   ledger: (productId: number, from = "", to = "", type = "") =>
     request<Ledger>(`/api/ledger?${qs({ product_id: productId, from, to, type })}`),
   ledgerExcelUrl: (productId: number, from = "", to = "", type = "") =>
-    `/api/ledger.xlsx?${qs({ product_id: productId, from, to, type })}`,
+    `/api/ledger.xlsx?${qs({ product_id: productId, from, to, type, branch: useBranchStore.getState().branch })}`,
   history: (f: { from?: string; to?: string; type?: string; q?: string; limit: number; offset: number }) =>
     request<History>(`/api/movements?${qs(f)}`),
   setOpening: (productId: number, qty: number, date: string) =>
@@ -164,4 +242,23 @@ export const api = {
     request<{ ok: true }>(`/api/barcodes/${encodeURIComponent(barcode)}`, { method: "DELETE" }),
   parties: (q: string) => request<string[]>(`/api/parties?${qs({ q })}`),
   upload: <T,>(path: string, form: FormData) => request<T>(path, { method: "POST", body: form }),
+
+  // sign-in and sessions
+  authStatus: () => request<AuthStatus>("/api/auth/status"),
+  setup: (body: { username: string; name: string; password: string }) =>
+    request<{ user: Me }>("/api/auth/setup", json("POST", body)),
+  login: (username: string, password: string) =>
+    request<{ user: Me }>("/api/auth/login", json("POST", { username, password })),
+  logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
+  changePassword: (current: string, next: string) =>
+    request<{ ok: true }>("/api/auth/password", json("POST", { current, new: next })),
+  mySessions: () => request<SessionRow[]>("/api/auth/sessions"),
+  allSessions: () => request<SessionRow[]>("/api/auth/all-sessions"),
+  endSession: (id: number) => request<{ ok: true }>(`/api/auth/sessions/${id}`, { method: "DELETE" }),
+  endOtherSessions: () => request<{ ok: true }>("/api/auth/sessions/end-others", { method: "POST" }),
+  users: () => request<UserRow[]>("/api/users"),
+  addUser: (body: { username: string; name: string; password: string; role: Role; branch: string }) =>
+    request<{ ok: true }>("/api/users", json("POST", body)),
+  updateUser: (id: number, body: { name?: string; role?: Role; active?: boolean; password?: string; branch?: string }) =>
+    request<{ ok: true }>(`/api/users/${id}`, json("PATCH", body)),
 };

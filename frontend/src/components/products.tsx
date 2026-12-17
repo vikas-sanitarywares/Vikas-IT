@@ -1,11 +1,12 @@
 // Shared product pieces: search box, add / edit dialog, unknown-barcode dialog.
 import * as React from "react";
-import { Search, ScanBarcode, Link2, Plus } from "lucide-react";
+import { Search, ScanBarcode, Link2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError, type Movement, type Product } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { useRefreshStock } from "@/lib/queries";
+import { useProduct, useRefreshStock } from "@/lib/queries";
 import { Button } from "./ui/button";
+import { useAuth } from "./AuthGate";
 import { Badge, Callout, Code, Field, Input, Spinner } from "./ui/primitives";
 import { ConfirmDialog, Dialog, DialogBody, DialogContent, DialogFooter, DialogClose } from "./ui/overlays";
 
@@ -18,6 +19,8 @@ export function ProductName({ p, className }: { p: { description?: string | null
 }
 
 export function StockBadge({ balance }: { balance: number }) {
+  if (balance < 0)
+    return <Badge tone="amber" title="Sold before its stock was entered. Enter the Stock In.">{-balance} awaiting stock in</Badge>;
   return balance > 0 ? (
     <Badge tone="in"><span className="size-1.5 rounded-full bg-in" />In stock</Badge>
   ) : (
@@ -25,10 +28,27 @@ export function StockBadge({ balance }: { balance: number }) {
   );
 }
 
-export function ReasonText({ m }: { m: Pick<Movement, "type" | "reason"> }) {
+export function ReasonText({ m }: { m: Pick<Movement, "type" | "reason" | "early"> }) {
   if (m.type === "OPENING") return <Badge tone="blue">Opening stock</Badge>;
-  if (!m.reason) return <span className="text-slate-400" title="Recorded without a reason (imported or older entry)">—</span>;
-  return <Badge tone={m.type === "IN" ? "in" : "out"}>{m.reason}</Badge>;
+  const reason = !m.reason
+    ? <span className="text-slate-400" title="Recorded without a reason (imported or older entry)">—</span>
+    : <Badge tone={m.type === "IN" ? "in" : "out"}>{m.reason}</Badge>;
+  if (!m.early) return reason;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      {reason}
+      <EarlyBadge />
+    </span>
+  );
+}
+
+/** Marks a sale made before its stock was entered. */
+export function EarlyBadge() {
+  return (
+    <Badge tone="amber" title="Sold before the stock was entered with Stock In">
+      Sold before stock-in
+    </Badge>
+  );
 }
 
 /**
@@ -146,6 +166,7 @@ export function ProductFormDialog({ open, onOpenChange, product, initialCode = "
   const [code, setCode] = React.useState("");
   const [desc, setDesc] = React.useState("");
   const [brand, setBrand] = React.useState("Kohler");
+  const [unit, setUnit] = React.useState("Nos");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const refresh = useRefreshStock();
@@ -154,6 +175,7 @@ export function ProductFormDialog({ open, onOpenChange, product, initialCode = "
       setCode(product?.code ?? initialCode);
       setDesc(product?.description ?? "");
       setBrand(product?.brand ?? "Kohler");
+      setUnit(product?.unit ?? "Nos");
       setError("");
     }
   }, [open, product, initialCode]);
@@ -164,8 +186,8 @@ export function ProductFormDialog({ open, onOpenChange, product, initialCode = "
     setError("");
     try {
       const p = product
-        ? await api.updateProduct(product.id, { description: desc, brand })
-        : await api.addProduct({ code, description: desc, brand, barcode: barcode && barcode !== code ? barcode : undefined });
+        ? await api.updateProduct(product.id, { description: desc, brand, unit })
+        : await api.addProduct({ code, description: desc, brand, unit, barcode: barcode && barcode !== code ? barcode : undefined });
       await refresh();
       toast.success(product ? `Saved ${p.code}` : `Added ${p.code}`);
       onOpenChange(false);
@@ -179,29 +201,103 @@ export function ProductFormDialog({ open, onOpenChange, product, initialCode = "
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={product ? "Edit product" : "Add product"} description={product ? "The product code can't be changed; stock is not affected." : undefined}>
+      <DialogContent
+        title={product ? "Edit product details" : "Add product"}
+        description={product ? "Stock and the ledger are not affected. The product code can't be changed, because Excel imports find products by it." : undefined}
+      >
         <form onSubmit={save}>
           <DialogBody>
-            <div className="grid grid-cols-[1fr_140px] gap-3">
+            <div className="grid grid-cols-[1fr_140px_100px] gap-3">
               <Field label="Product code">
                 <Input value={code} onChange={(e) => setCode(e.target.value)} disabled={!!product} required className="font-mono" autoFocus={!product} />
               </Field>
               <Field label="Brand">
                 <Input value={brand} onChange={(e) => setBrand(e.target.value)} />
               </Field>
+              <Field label="Unit">
+                <Input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="Nos" />
+              </Field>
             </div>
             <Field label="Description">
               <Input value={desc} onChange={(e) => setDesc(e.target.value)} required autoFocus={!!product} placeholder="e.g. Accent Soap Dish AF" />
             </Field>
+            {product && <BarcodeEditor productId={product.id} />}
             {error && <Callout tone="error">{error}</Callout>}
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
-            <Button type="submit" disabled={busy}>{product ? "Save" : "Add product"}</Button>
+            <Button type="submit" disabled={busy || !desc.trim()}>{product ? "Save details" : "Add product"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Extra barcodes that scan as this product. Linking a barcode already used by
+ *  another product is refused here (Settings → Barcode mapping can move it). */
+function BarcodeEditor({ productId }: { productId: number }) {
+  const { isAdmin } = useAuth();
+  const product = useProduct(productId);
+  const refresh = useRefreshStock();
+  const [code, setCode] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [removing, setRemoving] = React.useState<string | null>(null);
+  const barcodes = product.data?.barcodes ?? [];
+  const add = async () => {
+    const b = code.trim();
+    if (!b) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.linkBarcode(b, productId);
+      setCode("");
+      await refresh();
+      toast.success(`Barcode ${b} now scans as this product`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    if (!removing) return;
+    try {
+      await api.unlinkBarcode(removing);
+      await refresh();
+      toast.success(`Removed barcode ${removing}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+    setRemoving(null);
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[12px] font-medium text-slate-600">Extra barcodes</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {barcodes.length === 0 && <span className="text-[12.5px] text-slate-500">None. The product code itself always scans.</span>}
+        {barcodes.map((b) => (
+          <span key={b} className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 py-0.5 pl-2 pr-1 font-mono text-[12px]">
+            {b}
+            {isAdmin && (
+              <button type="button" onClick={() => setRemoving(b)} aria-label={`Remove barcode ${b}`} className="grid size-5 cursor-pointer place-items-center rounded text-slate-500 hover:bg-slate-200 hover:text-slate-900">
+                <X className="size-3.5" />
+              </button>
+            )}
+          </span>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Scan or type a barcode to add"
+          className="font-mono" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+        <Button type="button" variant="outline" onClick={add} disabled={busy || !code.trim()}><Plus />Add</Button>
+      </div>
+      {error && <Callout tone="error">{error}</Callout>}
+      <ConfirmDialog open={!!removing} onOpenChange={(v) => !v && setRemoving(null)} title="Remove this barcode?" confirmLabel="Remove" tone="danger" onConfirm={remove}>
+        Scanning <b>{removing}</b> will no longer find this product. Stock is not affected.
+      </ConfirmDialog>
+    </div>
   );
 }
 
@@ -214,6 +310,7 @@ export function UnknownBarcodeDialog({ code, onDone }: { code: string | null; on
   const [adding, setAdding] = React.useState(false);
   const [move, setMove] = React.useState<{ product: Product; message: string } | null>(null);
   const refresh = useRefreshStock();
+  const { isAdmin } = useAuth();
 
   React.useEffect(() => { if (code) { setAdding(false); setMove(null); } }, [code]);
 
@@ -225,7 +322,8 @@ export function UnknownBarcodeDialog({ code, onDone }: { code: string | null; on
       toast.success(`Barcode ${code} now scans as ${linked.code}`);
       onDone(linked);
     } catch (e) {
-      if (e instanceof ApiError && e.data.in_use) setMove({ product: p, message: e.message });
+      if (e instanceof ApiError && e.data.in_use && isAdmin) setMove({ product: p, message: e.message });
+      else if (e instanceof ApiError && e.data.in_use) toast.error(`${e.message}. Only an admin can move it to another product.`);
       else toast.error(e instanceof Error ? e.message : String(e));
     }
   };

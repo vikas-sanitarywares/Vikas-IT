@@ -171,3 +171,19 @@ export function DropdownMenuCheckboxItem({ checked, onCheckedChange, children, d
     </DropdownPrimitive.CheckboxItem>
   );
 }
+
+export function DropdownMenuItem({ className, ...props }: React.ComponentProps<typeof DropdownPrimitive.Item>) {
+  return (
+    <DropdownPrimitive.Item
+      className={cn(
+        "flex h-8 cursor-pointer select-none items-center gap-2 rounded px-2 text-[13px] outline-none data-[highlighted]:bg-slate-100 [&_svg]:size-4 [&_svg]:text-slate-500",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function DropdownMenuSeparator() {
+  return <DropdownPrimitive.Separator className="my-1 h-px bg-slate-200" />;
+}

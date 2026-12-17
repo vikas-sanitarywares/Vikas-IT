@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import "./index.css";
 import { AppShell } from "./components/AppShell";
+import { AuthGate } from "./components/AuthGate";
 import { TooltipProvider } from "./components/ui/primitives";
 import Overview from "./pages/Overview";
 import Inventory from "./pages/Inventory";
@@ -28,7 +29,7 @@ const router = createHashRouter([
       { path: "/stock-in", element: <StockMovement direction="IN" key="IN" /> },
       { path: "/stock-out", element: <StockMovement direction="OUT" key="OUT" /> },
       { path: "/history", element: <HistoryPage /> },
-      { path: "/settings", element: <Navigate to="/settings/opening" replace /> },
+      { path: "/settings", element: <SettingsPage /> },
       { path: "/settings/:section", element: <SettingsPage /> },
       { path: "*", element: <Navigate to="/" replace /> },
     ],
@@ -39,7 +40,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <RouterProvider router={router} />
+        <AuthGate>
+          <RouterProvider router={router} />
+        </AuthGate>
         <Toaster position="bottom-right" richColors closeButton toastOptions={{ style: { fontFamily: "var(--font-sans)" } }} />
       </TooltipProvider>
     </QueryClientProvider>

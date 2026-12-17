@@ -1,11 +1,13 @@
 import * as React from "react";
-import { NavLink, Outlet, Link } from "react-router-dom";
-import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, History, LayoutDashboard, Package, Settings, AlertTriangle, RotateCw } from "lucide-react";
+import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
+import { ArrowDownToLine, ArrowUpFromLine, Check, ChevronRight, ChevronsUpDown, History, KeyRound, LayoutDashboard, Layers, LogOut, MapPin, Package, Settings, AlertTriangle, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useConfig } from "@/lib/queries";
 import { EXPECTED_API_VERSION } from "@/lib/api";
 import { useMovementStore } from "@/lib/movement";
 import { Button } from "./ui/button";
+import { useAuth } from "./AuthGate";
+import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/overlays";
 
 const NAV = [
   { title: "Main", items: [
@@ -29,9 +31,10 @@ function Sidebar() {
         <div className="grid size-8 place-items-center rounded-md bg-slate-900 text-[12px] font-bold text-white">VS</div>
         <div className="min-w-0 leading-tight">
           <div className="truncate text-[13.5px] font-semibold">{config.data?.shop ?? "Stock Register"}</div>
-          <div className="truncate text-[12px] text-slate-500">Stock register · {config.data?.branch ?? "…"}</div>
+          <div className="truncate text-[12px] text-slate-500">Stock register</div>
         </div>
       </Link>
+      <BranchSwitch />
       {NAV.map((g) => (
         <nav key={g.title} className="flex flex-col gap-0.5" aria-label={g.title}>
           <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{g.title}</div>
@@ -61,8 +64,92 @@ function Sidebar() {
           })}
         </nav>
       ))}
-      <div className="mt-auto px-2.5 text-[11.5px] text-slate-400">{config.data?.place}</div>
+      <UserMenu />
     </aside>
+  );
+}
+
+/** Which branch the screens show. Staff see their own branch, fixed; an admin can switch. */
+function BranchSwitch() {
+  const { isAdmin, branch, branches, switchBranch } = useAuth();
+  const pending = useMovementStore((s) => s.drafts.IN.lines.length + s.drafts.OUT.lines.length);
+  const [ask, setAsk] = React.useState<string | null>(null);
+  const label = branch || "All branches";
+  const Icon = branch ? MapPin : Layers;
+  const box = "flex h-10 w-full items-center gap-2.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-left";
+  const text = (
+    <span className="min-w-0 flex-1 leading-tight">
+      <span className="block text-[11px] text-slate-500">{branch ? "Branch" : "Viewing"}</span>
+      <span className="block truncate text-[13px] font-semibold">{label}</span>
+    </span>
+  );
+  if (!isAdmin)
+    return (
+      <div className={box} title="Your account works in this branch only">
+        <MapPin className="size-4 shrink-0 text-slate-500" />{text}
+      </div>
+    );
+  const pick = (b: string) => { if (b === branch) return; if (pending) setAsk(b); else switchBranch(b); };
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" className={cn(box, "cursor-pointer hover:bg-slate-100")} aria-label={`Branch: ${label}. Change branch`}>
+            <Icon className="size-4 shrink-0 text-slate-500" />{text}
+            <ChevronsUpDown className="size-3.5 text-slate-400" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-[208px]">
+          <DropdownMenuLabel>Work in branch</DropdownMenuLabel>
+          {branches.map((b) => (
+            <DropdownMenuItem key={b} onSelect={() => pick(b)}>
+              <MapPin />{b}{b === branch && <Check className="ml-auto" />}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => pick("")}>
+            <Layers />All branches<span className="text-[11px] text-slate-500">view only</span>{!branch && <Check className="ml-auto" />}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConfirmDialog open={ask !== null} onOpenChange={(v) => !v && setAsk(null)} title="Switch branch?" confirmLabel="Switch and clear" tone="danger"
+        onConfirm={() => { const b = ask ?? ""; setAsk(null); switchBranch(b); }}>
+        {pending} scanned product{pending === 1 ? " is" : "s are"} waiting in Stock In / Stock Out for {label}, not confirmed. Switching to {ask || "All branches"} clears {pending === 1 ? "it" : "them"}; stock does not change.
+      </ConfirmDialog>
+    </>
+  );
+}
+
+function UserMenu() {
+  const { me, isAdmin, signOut } = useAuth();
+  const navigate = useNavigate();
+  const pending = useMovementStore((s) => s.drafts.IN.lines.length + s.drafts.OUT.lines.length);
+  const [ask, setAsk] = React.useState(false);
+  const initials = (me.name || me.username).split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  return (
+    <div className="mt-auto">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left hover:bg-slate-100">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-slate-200 text-[12px] font-semibold text-slate-700">{initials}</span>
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="block truncate text-[13px] font-medium">{me.name || me.username}</span>
+              <span className="block truncate text-[12px] text-slate-500">{isAdmin ? "Admin" : `Staff · ${me.branch}`}</span>
+            </span>
+            <ChevronsUpDown className="size-3.5 text-slate-400" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" className="w-[208px]">
+          <DropdownMenuLabel>Signed in as {me.username}</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => navigate("/settings/account")}><KeyRound />Password and sessions</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => (pending ? setAsk(true) : signOut())}><LogOut />Sign out</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConfirmDialog open={ask} onOpenChange={setAsk} title="Sign out?" confirmLabel="Sign out and clear" tone="danger" onConfirm={() => { setAsk(false); signOut(); }}>
+        {pending} scanned product{pending === 1 ? " is" : "s are"} waiting in Stock In / Stock Out and not confirmed. Signing out clears {pending === 1 ? "it" : "them"}; stock does not change.
+      </ConfirmDialog>
+    </div>
   );
 }
 
@@ -116,8 +203,22 @@ export function PageHeader({ crumbs, actions }: { crumbs: { label: React.ReactNo
           );
         })}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      <div className="flex shrink-0 items-center gap-2">
+        <BranchChip />
+        {actions}
+      </div>
     </header>
+  );
+}
+
+/** Which branch the page shows, on every page. */
+function BranchChip() {
+  const { branch } = useAuth();
+  return (
+    <span className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium",
+      branch ? "border-slate-200 bg-slate-50 text-slate-700" : "border-blue-200 bg-blue-50 text-blue-800")}>
+      {branch ? <MapPin className="size-3.5" /> : <Layers className="size-3.5" />}{branch || "All branches"}
+    </span>
   );
 }
 

@@ -48,13 +48,75 @@ The left menu has three groups.
 
 A barcode that isn't a product code (e.g. one printed on the box) asks once which product it belongs to. After that it scans straight away.
 
+## Sign-in and users
+
+- **First start:** the register asks you to create the **admin** account (username and password, at least 8 characters). Your stock data is not changed.
+- **Settings → Users** (admin): add staff accounts, reset a password, switch an account off, and see who is signed in on which device. You can sign out any session from there.
+- **Roles:**
+  - **Admin** can do everything.
+  - **Staff** work in one branch only. There they can use Stock In / Stock Out, look up products, view ledgers and history, and link new barcodes. They can't import Excel files, change opening stock, delete entries, move a barcode to another product, or manage users.
+- **Sessions:**
+  - Each browser that signs in gets its own session.
+  - A session ends after **12 hours without use** and always after **7 days**. It also ends on **Sign out**, when an admin signs it out, or when that user's password is reset or their account is switched off.
+  - Scanned-but-unconfirmed items stay on screen when a session ends. Signing out on purpose clears them, after asking.
+- **Settings → My account:** change your own password (your other devices are signed out) and see or sign out your sessions.
+- **Forgotten password:** an admin resets it in Settings → Users.
+- **Security:** passwords are stored only as salted hashes. The session cookie can't be read by page scripts, and only a hash of it is stored. After 5 wrong passwords, that username must wait a minute.
+
+Users and sessions live in two extra tables (`users`, `sessions`) in the same database file. The stock tables are unchanged.
+
+## Branches
+
+There are two branches: **Kakkanad** and **Ernakulam**. Each branch keeps its own stock, with the same screens and rules.
+
+- **Shared by both branches:** the product list (Stock Master) and barcode links.
+- **Separate for each branch:** opening stock, Stock In, Stock Out, balances, ledgers, Movement History, the Overview and "Waiting for stock in". Stock Out can only take what is in stock **at that branch**.
+- **Staff** belong to one branch, set by an admin in Settings → Users. They only see and record that branch's stock. If an admin moves them to the other branch, they are signed out and start again there.
+- **Admins** pick the branch in the sidebar. **All branches** shows both branches together, view only, with a Branch column. To record stock or set opening stock, an admin picks one branch first.
+- Imports of opening stock and old ledgers go into the branch chosen in the sidebar.
+- Entries saved before branches existed belong to Kakkanad. They are read that way and left unchanged in the database.
+
+Branch names come from `BRANCHES` (default `Kakkanad,Ernakulam`). Don't rename a branch once it has entries: entries keep the name they were saved with.
+
+## Required details
+
+Every Stock In and Stock Out needs the details for its reason. Confirm stays disabled until they are filled in, and the server refuses a save without them.
+
+| Reason | Required |
+|---|---|
+| New stock received | Supplier, Bill / reference no |
+| Customer return | Customer, Bill no |
+| Transfer received | Received from (location) |
+| Customer purchase | Customer, Bill no |
+| Transfer to another location | Sent to (location) |
+| Return to supplier | Supplier, Reference no |
+| Damaged stock removed | What happened? |
+| Other | Remarks |
+
+Date and branch are filled in automatically. Entries saved before this rule are not changed.
+
+## Box barcodes (1P…, 2P…)
+
+Kohler box barcodes look like `2P33978IN-4-CP-AA`. The number before **P** is how many are in the box. Scanning one adds that many of product `33978IN-4-CP`. The end of the barcode (`-AA`) is dropped until a product code matches.
+
+A scan is matched in this order:
+1. An exact product code: 1 unit.
+2. **Barcode mapping** (Settings): use this for exceptions that don't read correctly. A mapped barcode that starts with `2P` still counts 2.
+3. A box barcode: the number before P, of the product code inside it.
+
+If nothing matches, the register asks you to link or add the product, as before.
+
+## Editing a product
+
+Use **Edit product details** on the product page, or the pencil on its row in Inventory. You can change the description, brand, unit and extra barcodes. The product code can't change, because Excel imports find products by it. Stock and the ledger are not affected.
+
 ## How reasons are stored
 
 The database tables are unchanged. The reason is saved at the start of each movement's existing *note* field (e.g. `Damaged stock removed — box broken`). Older or imported entries without one show a dash.
 
 ## Settings
 
-Environment variables: `SHOP_NAME`, `SHOP_PLACE`, `DEFAULT_BRANCH` (default Kakkanad), `PORT` (5000), `HOST`, `INVENTORY_DB` (database file).
+Environment variables: `SHOP_NAME`, `SHOP_PLACE`, `DEFAULT_BRANCH` (default Kakkanad: where entries without a branch belong), `BRANCHES` (default `Kakkanad,Ernakulam`), `PORT` (5000), `HOST`, `INVENTORY_DB` (database file), `SESSION_IDLE_HOURS` (12), `SESSION_MAX_DAYS` (7), `COOKIE_SECURE=1` (only when served over https).
 
 ## Changing the screens
 

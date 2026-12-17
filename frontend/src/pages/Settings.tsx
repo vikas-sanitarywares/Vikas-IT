@@ -1,9 +1,12 @@
 import * as React from "react";
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Barcode, FileSpreadsheet, FileUp, History, PackagePlus, Trash2, Upload, Warehouse } from "lucide-react";
+import { Barcode, FileSpreadsheet, FileUp, History, KeyRound, MapPin, PackagePlus, Trash2, Upload, Users as UsersIcon, Warehouse } from "lucide-react";
 import { toast } from "sonner";
 import { PageBody, PageHeader } from "@/components/AppShell";
+import { useAuth } from "@/components/AuthGate";
+import { MyAccount, Users } from "./SettingsUsers";
+import { ChooseBranch } from "@/components/ChooseBranch";
 import { Button } from "@/components/ui/button";
 import { Callout, Card, CardHeader, Code, EmptyState, ErrorState, Field, Input, Loading } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/overlays";
@@ -14,24 +17,29 @@ import { useConfig, useRefreshStock } from "@/lib/queries";
 import { cn, fmtDate } from "@/lib/utils";
 
 const SECTIONS = [
-  { id: "opening", label: "Opening stock", icon: Warehouse, el: OpeningStock },
-  { id: "products", label: "Product import", icon: PackagePlus, el: ProductImport },
-  { id: "opening-import", label: "Opening stock import", icon: FileUp, el: OpeningImport },
-  { id: "ledger-import", label: "Historical ledger import", icon: History, el: LedgerImport },
-  { id: "barcodes", label: "Barcode mapping", icon: Barcode, el: BarcodeMapping },
+  // branch: the section changes one branch's stock, so a branch must be chosen.
+  { id: "opening", label: "Opening stock", icon: Warehouse, el: OpeningStock, admin: true, branch: true },
+  { id: "products", label: "Product import", icon: PackagePlus, el: ProductImport, admin: true },
+  { id: "opening-import", label: "Opening stock import", icon: FileUp, el: OpeningImport, admin: true, branch: true },
+  { id: "ledger-import", label: "Historical ledger import", icon: History, el: LedgerImport, admin: true, branch: true },
+  { id: "barcodes", label: "Barcode mapping", icon: Barcode, el: BarcodeMapping, admin: true },
+  { id: "users", label: "Users", icon: UsersIcon, el: Users, admin: true },
+  { id: "account", label: "My account", icon: KeyRound, el: MyAccount, admin: false },
 ];
 
 export default function SettingsPage() {
   const { section } = useParams();
-  const s = SECTIONS.find((x) => x.id === section);
-  if (!s) return <Navigate to="/settings/opening" replace />;
+  const { isAdmin, branch } = useAuth();
+  const allowed = SECTIONS.filter((x) => isAdmin || !x.admin);
+  const s = allowed.find((x) => x.id === section);
+  if (!s) return <Navigate to={`/settings/${allowed[0].id}`} replace />;
   const El = s.el;
   return (
     <>
       <PageHeader crumbs={[{ label: "Settings", to: "/settings" }, { label: s.label }]} />
       <PageBody className="flex-row items-start gap-6">
         <nav className="sticky top-[72px] flex w-[220px] shrink-0 flex-col gap-0.5" aria-label="Settings">
-          {SECTIONS.map((x) => (
+          {allowed.map((x) => (
             <NavLink
               key={x.id}
               to={`/settings/${x.id}`}
@@ -44,7 +52,18 @@ export default function SettingsPage() {
             </NavLink>
           ))}
         </nav>
-        <div className="flex min-w-0 max-w-[880px] flex-1 flex-col gap-4"><El /></div>
+        <div className="flex min-w-0 max-w-[880px] flex-1 flex-col gap-4">
+          {"branch" in s && s.branch ? (
+            branch ? (
+              <>
+                <div className="flex items-center gap-2 text-[13px] text-slate-600">
+                  <MapPin className="size-4 text-slate-500" />This changes stock at <b className="text-slate-900">{branch}</b> only. Switch branch in the sidebar for the other branch.
+                </div>
+                <El key={branch} />
+              </>
+            ) : <ChooseBranch what={`set ${s.label.toLowerCase()}`} />
+          ) : <El />}
+        </div>
       </PageBody>
     </>
   );

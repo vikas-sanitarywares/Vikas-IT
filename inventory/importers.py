@@ -87,7 +87,10 @@ def import_master(conn, fileobj):
     return {"added": added, "updated": updated, "skipped_no_code": skipped}
 
 
-def import_ledger(conn, fileobj, replace=False):
+def import_ledger(conn, fileobj, replace=False, branch=None):
+    """Entries are saved for `branch` (the branch whose ledger this is)."""
+    branch = branch or db.DEFAULT_BRANCH
+    bw, ba = db.where_branch(branch, "")
     ws = openpyxl.load_workbook(fileobj, data_only=True).active
     code = None
     for row in ws.iter_rows(min_row=1, max_row=10, values_only=True):
@@ -105,13 +108,13 @@ def import_ledger(conn, fileobj, replace=False):
         "party": ["party"], "sku": ["sku"], "receipts": ["receiptsquantity", "receipts"],
         "issues": ["issuesquantity", "issues"],
     })
-    existing = conn.execute("SELECT COUNT(*) FROM movements WHERE product_id = ?",
-                            (product["id"],)).fetchone()[0]
+    existing = conn.execute(f"SELECT COUNT(*) FROM movements WHERE product_id = ?{bw}",
+                            [product["id"]] + ba).fetchone()[0]
     if existing and not replace:
-        raise ValueError(f"{code} already has {existing} entries. Tick 'replace' to overwrite them.")
+        raise ValueError(f"{code} already has {existing} entries at {branch}. Tick 'replace' to overwrite them.")
     count = 0
     with db.tx(conn):
-        conn.execute("DELETE FROM movements WHERE product_id = ?", (product["id"],))
+        conn.execute(f"DELETE FROM movements WHERE product_id = ?{bw}", [product["id"]] + ba)
         for row in ws.iter_rows(min_row=hdr + 1, values_only=True):
             if not isinstance(row[cols["sno"]], (int, float)):
                 continue  # totals / footer rows
@@ -120,11 +123,11 @@ def import_ledger(conn, fileobj, replace=False):
                 continue
             rec, iss = _to_int(row[cols["receipts"]]), _to_int(row[cols["issues"]])
             common = dict(voucher_no=str(row[cols["voucher"]] or ""),
-                          branch=str(row[cols["branch"]] or ""),
+                          branch=branch,
                           party=str(row[cols["party"]] or ""))
             if str(row[cols["sku"]] or "").strip().lower() == "balance b/f":
                 if rec:
-                    db.add_movement(conn, product["id"], date, "OPENING", rec, note="Opening stock")
+                    db.add_movement(conn, product["id"], date, "OPENING", rec, note="Opening stock", branch=branch)
                     count += 1
                 continue
             if rec:
@@ -134,10 +137,10 @@ def import_ledger(conn, fileobj, replace=False):
                 db.add_movement(conn, product["id"], date, "OUT", iss, allow_negative=True, **common)
                 count += 1
     return {"code": product["code"], "description": product["description"], "entries": count,
-            "balance": db.balance(conn, product["id"])}
+            "branch": branch, "balance": db.balance(conn, product["id"], branch=branch)}
 
 
-def import_opening(conn, fileobj, date):
+def import_opening(conn, fileobj, date, branch=None):
     ws = openpyxl.load_workbook(fileobj, read_only=True, data_only=True).active
     hdr, cols = _find_header(ws, {
         "code": ["short", "code", "productcode", "productid", "itemcode", "barcode"],
@@ -155,6 +158,6 @@ def import_opening(conn, fileobj, date):
             if p is None:
                 unknown.append(str(code))
                 continue
-            db.set_opening(conn, p["id"], date, _to_int(row[cols["qty"]]))
+            db.set_opening(conn, p["id"], date, _to_int(row[cols["qty"]]), branch=branch)
             done += 1
     return {"set": done, "unknown_codes": unknown}

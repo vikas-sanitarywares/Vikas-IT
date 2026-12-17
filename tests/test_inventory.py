@@ -4,13 +4,27 @@ import io
 import openpyxl
 import pytest
 
+from inventory import db
 from inventory.app import create_app
+
+
+def fill_required(type_, kw):
+    """Every stock in / out needs its details; tests that don't care get sample ones."""
+    for key, _label in db.REQUIRED.get(type_, {}).get(kw.get("reason"), []):
+        kw.setdefault(key, {"party": "Test party", "voucher_no": "V-1", "remarks": "test"}[key])
+
+
+ADMIN_PW = "admin-test-pass"
 
 
 @pytest.fixture
 def client(tmp_path):
     app = create_app(str(tmp_path / "t.db"))
-    return app.test_client()
+    c = app.test_client()
+    r = c.post("/api/auth/setup", json={"username": "admin", "name": "Admin", "password": ADMIN_PW})
+    assert r.status_code == 201, r.json
+    c.environ_base["HTTP_X_BRANCH"] = "Kakkanad"  # the admin works in one branch
+    return c
 
 
 def xlsx(rows):
@@ -44,6 +58,7 @@ DEFAULT_REASON = {"IN": "New stock received", "OUT": "Customer purchase"}
 
 def move(client, type_, date, items, **kw):
     kw.setdefault("reason", DEFAULT_REASON[type_])
+    fill_required(type_, kw)
     return client.post("/api/movements", json={"type": type_, "date": date, "items": items, **kw})
 
 
@@ -244,3 +259,113 @@ def test_reimport_does_not_wipe_a_typed_name(client):
     f = xlsx([["SNo", "Short", "Description", "Brand"], [1, "1046327", "From Excel", "Kohler"]])
     client.post("/api/import/master", data={"file": (f, "m.xlsx")})
     assert client.get(f"/api/products/{p}").json["description"] == "From Excel"
+
+
+def test_sold_before_stock_was_entered(client):
+    """14 arrive, 4 are sold before the stock is entered, next day 10 are on the shelf."""
+    master(client)
+    p = pid(client, "882IN-NA")
+    # A normal sale is still refused when there is no stock.
+    assert move(client, "OUT", "2026-12-16", [{"product_id": p, "qty": 4}]).status_code == 409
+    # "Sell anyway" saves it and marks it.
+    r = move(client, "OUT", "2026-12-16", [{"product_id": p, "qty": 4}], early=True, party="Ravi")
+    assert r.status_code == 201
+    w = client.get("/api/waiting").json
+    assert w == [{"product_id": p, "code": "882IN-NA", "description": "Aqua Turbo 235 Manual Valve NA",
+                  "owed": 4, "since": "2026-12-16", "branch": "Kakkanad"}]
+    assert client.get("/api/summary").json["waiting"][0]["owed"] == 4
+    # While it is owed, a normal sale is still refused.
+    assert move(client, "OUT", "2026-12-17", [{"product_id": p, "qty": 1}]).status_code == 409
+    # Next day: the 14 received are entered, dated the day they arrived.
+    assert move(client, "IN", "2026-12-16", [{"product_id": p, "qty": 14}]).status_code == 201
+    assert client.get("/api/waiting").json == []
+    led = client.get(f"/api/ledger?product_id={p}&from=2026-12-16&to=2026-12-16").json
+    # Same day: receipt listed before the sale, so no negative row.
+    assert [(r["type"], r["qty"], r["balance"]) for r in led["rows"]] == [("IN", 14, 14), ("OUT", 4, 10)]
+    assert led["rows"][1]["early"] is True and led["rows"][1]["remarks"] == ""
+    assert led["closing"] == 10
+
+
+def test_edits_allowed_while_a_product_is_owed(client):
+    master(client)
+    p = pid(client, "882IN-NA")
+    move(client, "OUT", "2026-12-16", [{"product_id": p, "qty": 4}], early=True)
+    # Setting an opening that doesn't make things worse is allowed.
+    assert client.post("/api/opening", json={"product_id": p, "qty": 2, "date": "2026-12-01"}).status_code == 200
+    assert client.get("/api/waiting").json[0]["owed"] == 2
+    # Removing that opening again would make it worse, so it is refused.
+    assert client.post("/api/opening", json={"product_id": p, "qty": 0, "date": "2026-12-01"}).status_code == 409
+
+
+def test_early_is_ignored_for_stock_in(client):
+    master(client)
+    p = pid(client, "882IN-NA")
+    r = move(client, "IN", "2026-12-16", [{"product_id": p, "qty": 3}], early=True)
+    assert r.status_code == 201
+    led = client.get(f"/api/ledger?product_id={p}").json
+    assert led["rows"][0]["remarks"] == ""
+
+
+def test_early_sale_is_marked_in_ledger_history_and_export(client):
+    master(client)
+    p = pid(client, "882IN-NA")
+    move(client, "OUT", "2026-12-16", [{"product_id": p, "qty": 4}], early=True, party="Ravi", remarks="paid cash")
+    move(client, "IN", "2026-12-16", [{"product_id": p, "qty": 14}])
+    move(client, "OUT", "2026-12-17", [{"product_id": p, "qty": 1}])
+    rows = client.get(f"/api/ledger?product_id={p}").json["rows"]
+    assert [(r["type"], r["early"]) for r in rows] == [("IN", False), ("OUT", True), ("OUT", False)]
+    assert rows[1]["remarks"] == "paid cash"
+    h = client.get("/api/movements?type=EARLY").json
+    assert h["total"] == 1 and h["rows"][0]["early"] and h["rows"][0]["party"] == "Ravi"
+    assert [m["early"] for m in client.get("/api/summary").json["recent"]] == [False, False, True]
+    import io, openpyxl
+    x = client.get(f"/api/ledger.xlsx?product_id={p}")
+    ws = openpyxl.load_workbook(io.BytesIO(x.data)).active
+    assert any(c.value == "Ravi (sold before stock-in)" for row in ws.iter_rows() for c in row)
+
+
+def test_stock_in_and_out_details_are_required(client):
+    master(client)
+    p = client.get("/api/lookup?code=882IN-NA").json["id"]
+    post = lambda **kw: client.post("/api/movements", json={"date": "2026-06-01", "items": [{"product_id": p, "qty": 1}], **kw})
+    r = post(type="IN", reason="New stock received")
+    assert r.status_code == 400 and r.json["error"] == "Fill in Supplier and Bill / reference no"
+    r = post(type="IN", reason="New stock received", party="Kohler India", voucher_no="  ")
+    assert r.status_code == 400 and r.json["error"] == "Fill in Bill / reference no"
+    assert post(type="IN", reason="New stock received", party="Kohler India", voucher_no="B-12").status_code == 201
+    r = post(type="OUT", reason="Customer purchase", party="Ravi")
+    assert r.status_code == 400 and "Bill no" in r.json["error"]
+    r = post(type="OUT", reason="Damaged stock removed")
+    assert r.status_code == 400 and "What happened?" in r.json["error"]
+    # Even "Sell anyway" needs the customer and bill no.
+    assert post(type="OUT", reason="Customer purchase", early=True).status_code == 400
+    assert post(type="OUT", reason="Customer purchase", party="Ravi", voucher_no="S-1").status_code == 201
+    assert client.get(f"/api/products/{p}").json["balance"] == 0
+
+
+def test_edit_product_details(client):
+    master(client)
+    p = client.get("/api/lookup?code=882IN-NA").json["id"]
+    r = client.patch(f"/api/products/{p}", json={"description": "Valve NA", "brand": "Kohler", "unit": "Set"})
+    assert r.status_code == 200 and (r.json["description"], r.json["unit"]) == ("Valve NA", "Set")
+    assert client.patch(f"/api/products/{p}", json={"description": "  "}).status_code == 400
+    assert client.get(f"/api/products/{p}").json["code"] == "882IN-NA"  # the code never changes
+
+
+def test_pack_barcodes_give_product_and_units(client):
+    client.post("/api/products", json={"code": "33978IN-4-CP", "description": "APT Angle Valve"})
+    client.post("/api/products", json={"code": "28695IN-CP", "description": "Strainer"})
+    look = lambda c: client.get("/api/lookup", query_string={"code": c})
+    r = look("1P33978IN-4-CP-AA")
+    assert r.status_code == 200 and (r.json["code"], r.json["scan_units"]) == ("33978IN-4-CP", 1)
+    assert look("2P33978IN-4-CP-AA").json["scan_units"] == 2
+    assert look("12p33978IN-4-CP").json["scan_units"] == 12          # no suffix, lower-case p
+    assert look("3P28695IN-CP-AA-X").json["code"] == "28695IN-CP"   # several suffix parts dropped
+    assert look("33978IN-4-CP").json["scan_units"] == 1              # the plain code: 1
+    assert look("2P99999IN-AA").status_code == 404                   # unknown product: ask, as before
+    assert look("0P33978IN-4-CP-AA").status_code == 404              # a box of 0 makes no sense
+    # Exceptions go through Barcode mapping, which wins over the automatic reading.
+    other = client.get("/api/lookup?code=28695IN-CP").json["id"]
+    assert client.post("/api/barcodes", json={"barcode": "2PODD-CODE", "product_id": other}).status_code == 200
+    r = look("2PODD-CODE")
+    assert (r.json["code"], r.json["scan_units"]) == ("28695IN-CP", 2)

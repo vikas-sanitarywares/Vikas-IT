@@ -8,12 +8,15 @@ import { Badge, Callout, Card, CardHeader, Checkbox, Code, EmptyState, Field, In
 import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/overlays";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ProductName, UnknownBarcodeDialog } from "@/components/products";
+import { useAuth } from "@/components/AuthGate";
+import { ChooseBranch } from "@/components/ChooseBranch";
 import { api, type Direction, type Product } from "@/lib/api";
-import { REASON_FIELDS, useMovementStore, type Draft, type FieldKey, type Line } from "@/lib/movement";
-import { useConfig, useProducts, useRefreshStock } from "@/lib/queries";
+import { missingDetails, REASON_FIELDS, useMovementStore, type Draft, type FieldKey, type Line } from "@/lib/movement";
+import { useConfig, useProducts, useRefreshStock, useWaiting } from "@/lib/queries";
 import { beep, cn, fmtDate } from "@/lib/utils";
 
-type Feedback = { kind: "ok" | "warn" | "err"; text: React.ReactNode } | null;
+/** `details`: the message is about empty required details; it goes once they're filled. */
+type Feedback = { kind: "ok" | "warn" | "err"; text: React.ReactNode; details?: boolean } | null;
 type Result = { ok: boolean; title: string; lines: string[] } | null;
 
 const COPY = {
@@ -22,6 +25,19 @@ const COPY = {
 };
 
 export default function StockMovement({ direction }: { direction: Direction }) {
+  const { branch } = useAuth();
+  // Stock is kept per branch: an admin viewing all branches picks one first.
+  if (!branch)
+    return (
+      <>
+        <PageHeader crumbs={[{ label: COPY[direction].word }]} />
+        <PageBody><ChooseBranch what={direction === "IN" ? "receive stock" : "issue stock"} /></PageBody>
+      </>
+    );
+  return <StockMovementScreen key={branch} direction={direction} branch={branch} />;
+}
+
+function StockMovementScreen({ direction, branch }: { direction: Direction; branch: string }) {
   const dir = direction;
   const copy = COPY[dir];
   const config = useConfig();
@@ -39,7 +55,6 @@ export default function StockMovement({ direction }: { direction: Direction }) {
   const rc = REASON_FIELDS[reason];
   const today = config.data?.today ?? "";
   const date = draft.date || today;
-  const branch = draft.branch || config.data?.branch || "";
 
   const scanRef = React.useRef<HTMLInputElement>(null);
   const queue = React.useRef<Promise<unknown>>(Promise.resolve());
@@ -52,6 +67,10 @@ export default function StockMovement({ direction }: { direction: Direction }) {
   const [showMore, setShowMore] = React.useState(false);
   const [parties, setParties] = React.useState<string[]>([]);
   const [clearAsk, setClearAsk] = React.useState(false);
+  const [earlyAsk, setEarlyAsk] = React.useState(false);
+  const [shelf, setShelf] = React.useState<Record<number, string>>({});
+  const waiting = useWaiting();
+  const owedMap = React.useMemo(() => new Map((waiting.data ?? []).map((w) => [w.product_id, w])), [waiting.data]);
 
   const focusScan = React.useCallback(() => setTimeout(() => scanRef.current?.focus(), 0), []);
   React.useEffect(() => { focusScan(); setFeedback(null); setResult(null); }, [dir, focusScan]);
@@ -64,7 +83,11 @@ export default function StockMovement({ direction }: { direction: Direction }) {
   const units = lines.reduce((s, l) => s + (l.qty || 0), 0);
   const badQty = lines.some((l) => !l.qty || l.qty < 1);
   const overStock = dir === "OUT" ? lines.filter((l) => l.qty > available(l)) : [];
-  const blocked = !lines.length || badQty || overStock.length > 0 || !reason || saving;
+  const missing = missingDetails(reason, draft.values);
+  React.useEffect(() => {
+    if (!missing.length) setFeedback((f) => (f?.details ? null : f));
+  }, [missing.length]);
+  const blocked = !lines.length || badQty || overStock.length > 0 || !reason || missing.length > 0 || saving;
 
   const set = (fn: (d: Draft) => Partial<Draft>) => update(dir, fn);
   const value = (k: FieldKey) => draft.values[k] ?? "";
@@ -76,17 +99,16 @@ export default function StockMovement({ direction }: { direction: Direction }) {
     voucher_no: (rc?.fields.some((f) => f.key === "voucher") ? value("voucher") : "").trim(),
     remarks: (rc?.fields.some((f) => f.key === "remarks") ? value("remarks") : "").trim(),
     date,
-    branch,
   });
 
   const askUnknown = (code: string) =>
     new Promise<Product | null>((resolve) => { unknownResolve.current = resolve; setUnknown(code); });
 
-  async function post(items: { product: Product; qty: number }[]) {
+  async function post(items: { product: Product; qty: number }[], early = false) {
     const d = details();
     setSaving(true);
     try {
-      await api.saveMovement({ type: dir, ...d, items: items.map((i) => ({ product_id: i.product.id, qty: i.qty })) });
+      await api.saveMovement({ type: dir, ...d, early, items: items.map((i) => ({ product_id: i.product.id, qty: i.qty })) });
       const total = items.reduce((s, i) => s + i.qty, 0);
       const title = `Saved ${total} unit${total === 1 ? "" : "s"} ${copy.verb} · ${d.reason}${d.party ? ` · ${d.party}` : ""}`;
       setResult({
@@ -120,6 +142,8 @@ export default function StockMovement({ direction }: { direction: Direction }) {
         setFeedback({ kind: "err", text: <>Barcode <Code>{code}</Code> is not recognised.</> });
         p = await askUnknown(code);
         if (!p) { setFeedback({ kind: "err", text: <>Skipped <Code>{code}</Code>. Nothing was added.</> }); return; }
+        // Read the code again now that it's linked, for the units in its box.
+        p = (await api.lookup(code).catch(() => null)) ?? p;
       }
     } catch (e) {
       beep(false);
@@ -128,11 +152,19 @@ export default function StockMovement({ direction }: { direction: Direction }) {
     } finally {
       focusScan();
     }
+    const units = Math.max(1, p.scan_units ?? 1);
+    const box = units > 1 ? <> · box of {units}</> : null;
     if (autoSave) {
-      if (await post([{ product: p, qty: 1 }])) setFeedback({ kind: "ok", text: <>Saved 1 × <ProductName p={p} /> ({p.code})</> });
+      const gap = missingDetails(reason, useMovementStore.getState().drafts[dir].values);
+      if (gap.length) {
+        beep(false);
+        setFeedback({ kind: "err", text: <>Not saved: fill in {gap.join(" and ")} first, then scan again.</>, details: true });
+        return;
+      }
+      if (await post([{ product: p, qty: units }])) setFeedback({ kind: "ok", text: <>Saved {units} × <ProductName p={p} /> ({p.code}){box}</> });
       return;
     }
-    const { index, qty } = addScan(dir, p);
+    const { index, qty } = addScan(dir, p, units);
     setFlash({ i: index, n: Date.now() });
     const have = live.get(p.id) ?? p.balance;
     if (dir === "OUT" && qty > have) {
@@ -140,23 +172,29 @@ export default function StockMovement({ direction }: { direction: Direction }) {
       setFeedback({ kind: "warn", text: have > 0 ? <>Only {have} of {p.code} in stock, you've scanned {qty}.</> : <>{p.code} is out of stock.</> });
     } else {
       beep(true);
-      setFeedback({ kind: "ok", text: <>Added <ProductName p={p} /> ({p.code}){qty > 1 ? <> · now ×{qty}</> : null}</> });
+      setFeedback({ kind: "ok", text: <>Added {units > 1 ? `${units} × ` : ""}<ProductName p={p} /> ({p.code}){box}{qty > units ? <> · now ×{qty}</> : null}</> });
     }
   }
 
-  async function confirm() {
+  async function confirm(early = false) {
     // Read the list fresh: scans queued before this confirm have been added by now.
     const current = useMovementStore.getState().drafts[dir].lines;
+    const gap = missingDetails(reason, useMovementStore.getState().drafts[dir].values);
+    if (current.length && gap.length) {
+      beep(false);
+      setFeedback({ kind: "err", text: <>Fill in {gap.join(" and ")} before confirming.</>, details: true });
+      return;
+    }
     const invalid =
       !current.length || !reason || current.some((l) => !l.qty || l.qty < 1) ||
-      (dir === "OUT" && current.some((l) => l.qty > available(l)));
+      (dir === "OUT" && !early && current.some((l) => l.qty > available(l)));
     if (invalid) {
       if (current.length) beep(false);
       return;
     }
     // Save what's in the list now; anything scanned meanwhile stays in the list.
     const snapshot = current.map((l) => ({ product: l.product, qty: l.qty }));
-    if (await post(snapshot)) {
+    if (await post(snapshot, early)) {
       set((d) => ({
         lines: d.lines
           .map((l) => {
@@ -172,7 +210,7 @@ export default function StockMovement({ direction }: { direction: Direction }) {
   }
 
   const enqueue = (fn: () => Promise<unknown>) => {
-    queue.current = queue.current.then(fn).catch((e) => toast.error(String(e)));
+    queue.current = queue.current.then(() => fn()).catch((e) => toast.error(String(e)));
   };
 
   React.useEffect(() => {
@@ -193,7 +231,7 @@ export default function StockMovement({ direction }: { direction: Direction }) {
 
   const tone = dir === "IN" ? "in" : "out";
   const Icon = copy.icon;
-  const fieldsShown = rc && (!rc.collapsed || draft.expanded);
+  const fieldsShown = !!rc;
 
   return (
     <>
@@ -240,19 +278,28 @@ export default function StockMovement({ direction }: { direction: Direction }) {
             </button>
           </div>
           {rc?.note && <Callout tone="warn">{rc.note}</Callout>}
-          {(fieldsShown || showMore || rc?.collapsed) && (
+          {(() => {
+            if (dir !== "IN") return null;
+            const firstSince = lines.map((l) => owedMap.get(l.product.id)?.since).filter(Boolean).sort()[0];
+            if (!firstSince || firstSince === date) return null;
+            return (
+              <Callout tone="warn" action={<Button size="sm" variant="outline" onClick={() => { set(() => ({ date: firstSince })); focusScan(); }}>Use {fmtDate(firstSince)}</Button>}>
+                Some of these were sold on {fmtDate(firstSince)} before their stock was entered. If the stock arrived that day, date this Stock In {fmtDate(firstSince)} so the ledger reads in the right order.
+              </Callout>
+            );
+          })()}
+          {(fieldsShown || showMore) && (
             <div className="flex flex-wrap items-end gap-3">
-              {rc && rc.collapsed && !draft.expanded && (
-                <button type="button" onClick={() => set(() => ({ expanded: true }))} className="inline-flex h-8.5 cursor-pointer items-center gap-1.5 text-[13px] font-medium text-blue-700 hover:underline">
-                  <Plus className="size-3.5" />{rc.collapsed} <span className="font-normal text-slate-500">(optional)</span>
-                </button>
-              )}
               {fieldsShown &&
                 rc!.fields.map((f) => (
-                  <Field key={f.key} label={f.label} className={f.key === "remarks" ? "w-[420px]" : f.key === "party" ? "w-[300px]" : "w-[200px]"}>
+                  <Field key={f.key} label={<>{f.label} <span className="text-out" aria-hidden>*</span></>} className={f.key === "remarks" ? "w-[420px]" : f.key === "party" ? "w-[300px]" : "w-[200px]"}>
                     <Input
                       value={value(f.key)}
-                      placeholder={f.placeholder ?? "Optional"}
+                      placeholder={f.placeholder ?? "Required"}
+                      required
+                      aria-required
+                      aria-invalid={lines.length > 0 && !value(f.key).trim()}
+                      className={lines.length > 0 && !value(f.key).trim() ? "border-amber-400 bg-amber-50/40" : undefined}
                       list={f.key === "party" ? "party-suggestions" : undefined}
                       onChange={(e) => (f.key === "party" ? onPartyInput(e.target.value) : setValue(f.key, e.target.value))}
                       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); focusScan(); } }}
@@ -263,9 +310,6 @@ export default function StockMovement({ direction }: { direction: Direction }) {
                 <>
                   <Field label="Date" className="w-[160px]">
                     <Input type="date" value={date} max={today} onChange={(e) => set(() => ({ date: e.target.value }))} />
-                  </Field>
-                  <Field label="Branch" className="w-[160px]">
-                    <Input value={branch} onChange={(e) => set(() => ({ branch: e.target.value }))} />
                   </Field>
                 </>
               )}
@@ -344,7 +388,7 @@ export default function StockMovement({ direction }: { direction: Direction }) {
             />
             {lines.length === 0 ? (
               <EmptyState icon={ScanBarcode} title="Nothing scanned yet">
-                Scan a barcode to start. Scanning the same product again adds 1 to its quantity.
+                Scan a barcode to start. Scanning the same product again adds 1 to its quantity. A box barcode like 2P… adds the 2 in the box.
               </EmptyState>
             ) : (
               <Table>
@@ -368,7 +412,32 @@ export default function StockMovement({ direction }: { direction: Direction }) {
                         <TD><Code>{l.product.code}</Code></TD>
                         <TD>
                           <ProductName p={l.product} className="font-medium" />
-                          {over && <div className="mt-0.5 text-[12px] text-out">{have > 0 ? `Only ${have} in stock. Lower the quantity or remove it.` : "Out of stock. Remove it, or record stock in first."}</div>}
+                          {over && <div className="mt-0.5 text-[12px] text-out">{have > 0 ? `Only ${have} in stock.` : "Not in stock in the register."} Lower the quantity, or use “Sell anyway” if the stock has arrived but isn't entered yet.</div>}
+                          {dir === "IN" && have < 0 && (
+                            <div className="mt-1 flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-2 py-1.5 text-[12px] text-amber-900">
+                              <span><b>{-have}</b> already sold before this stock was entered{owedMap.get(l.product.id)?.since ? ` (on ${fmtDate(owedMap.get(l.product.id)!.since)})` : ""}. Enter everything that arrived, or count the shelf:</span>
+                              <span className="inline-flex items-center gap-1.5">
+                                On shelf now
+                                <input
+                                  type="number"
+                                  min={0}
+                                  aria-label={`On shelf now for ${l.product.code}`}
+                                  value={shelf[l.product.id] ?? ""}
+                                  onChange={(e) => {
+                                    const v = e.target.value;
+                                    setShelf((m) => ({ ...m, [l.product.id]: v }));
+                                    const n = parseInt(v, 10);
+                                    if (!isNaN(n) && n >= 0) setQty(i, n - have);
+                                  }}
+                                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); focusScan(); } }}
+                                  className="h-6.5 w-14 rounded border border-amber-300 bg-white text-center font-semibold tabular"
+                                />
+                                {shelf[l.product.id] && !isNaN(parseInt(shelf[l.product.id], 10)) && (
+                                  <span>→ received = {parseInt(shelf[l.product.id], 10)} + {-have} = <b>{parseInt(shelf[l.product.id], 10) - have}</b></span>
+                                )}
+                              </span>
+                            </div>
+                          )}
                         </TD>
                         <TD align="right" className="text-slate-600">{have}</TD>
                         <TD align="center">
@@ -409,9 +478,15 @@ export default function StockMovement({ direction }: { direction: Direction }) {
               <span className={cn("text-[26px] font-semibold tabular", dir === "IN" ? "text-in" : "text-out")}>{units ? `${sign > 0 ? "+" : "−"}${units}` : "0"}</span>
             </div>
             {overStock.length > 0 && (
-              <Callout tone="error">{overStock.length} item{overStock.length > 1 ? "s ask" : " asks"} for more than is in stock. Fix {overStock.length > 1 ? "them" : "it"} to continue.</Callout>
+              <>
+                <Callout tone="error">{overStock.length} item{overStock.length > 1 ? "s ask" : " asks"} for more than the register shows in stock.</Callout>
+                <Button variant="outline" className="h-auto w-full whitespace-normal border-amber-300 bg-amber-50 py-2 text-amber-900 hover:bg-amber-100" disabled={saving || badQty || !reason || missing.length > 0} onClick={() => setEarlyAsk(true)}>
+                  Sell anyway: stock has arrived but isn't entered yet
+                </Button>
+              </>
             )}
             {badQty && <Callout tone="error">Every quantity must be at least 1.</Callout>}
+            {lines.length > 0 && missing.length > 0 && <Callout tone="warn">Fill in {missing.join(" and ")} to confirm.</Callout>}
             <Button variant={tone} size="lg" className="h-11 w-full" disabled={blocked} onClick={() => enqueue(confirm)}>
               <Check className="size-4.5" />{saving ? "Saving…" : `Confirm ${copy.word}${units ? ` (${units})` : ""}`}
             </Button>
@@ -420,6 +495,21 @@ export default function StockMovement({ direction }: { direction: Direction }) {
                 Clear list
               </Button>
             )}
+            <ConfirmDialog
+              open={earlyAsk}
+              onOpenChange={(v) => { setEarlyAsk(v); if (!v) focusScan(); }}
+              title="Sell before the stock is entered?"
+              confirmLabel={`Sell ${units} now`}
+              onConfirm={() => { setEarlyAsk(false); enqueue(() => confirm(true)); }}
+            >
+              <p>Use this only when the goods are here but haven't been entered with Stock In yet.</p>
+              <ul className="my-2 list-disc pl-5">
+                {overStock.map((l) => (
+                  <li key={l.product.id}><b>{l.product.code}</b>: selling {l.qty}, register shows {Math.max(available(l), 0)}, so <b>{l.qty - Math.max(available(l), 0)}</b> will be waiting for stock in.</li>
+                ))}
+              </ul>
+              <p>The sale is saved now and marked “Sold before stock was entered”. The products appear under <b>Waiting for stock in</b> on the Overview until their Stock In is entered.</p>
+            </ConfirmDialog>
             <ConfirmDialog
               open={clearAsk}
               onOpenChange={(v) => { setClearAsk(v); if (!v) focusScan(); }}

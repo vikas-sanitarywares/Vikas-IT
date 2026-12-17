@@ -1,12 +1,13 @@
 import type * as React from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowDownToLine, ArrowUpFromLine, Boxes, History, Package, Inbox } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Boxes, Clock, History, Package, Inbox } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, Code, EmptyState, ErrorState, Loading } from "@/components/ui/primitives";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ProductName, ProductPicker, ReasonText } from "@/components/products";
 import { useSummary } from "@/lib/queries";
+import { useAuth } from "@/components/AuthGate";
 import { cn, fmtDate, fmtNum } from "@/lib/utils";
 
 function Stat({ label, value, sub, icon: Icon, tone }: { label: string; value?: number; sub: string; icon: React.ElementType; tone?: "in" | "out" }) {
@@ -26,6 +27,7 @@ function Stat({ label, value, sub, icon: Icon, tone }: { label: string; value?: 
 
 export default function Overview() {
   const summary = useSummary();
+  const { branch } = useAuth();
   const navigate = useNavigate();
   const s = summary.data;
   return (
@@ -54,10 +56,37 @@ export default function Overview() {
           </Button>
         </Card>
 
+        {!!s?.waiting?.length && (
+          <Card className="overflow-hidden border-amber-300">
+            <CardHeader
+              className="bg-amber-50"
+              title={<span className="flex items-center gap-2"><Clock className="size-4 text-amber-600" />Waiting for stock in</span>}
+              description="Sold before their stock was entered. Enter the Stock In for these to bring them back to normal."
+              actions={<Button size="sm" variant="outline" asChild><Link to="/stock-in"><ArrowDownToLine className="text-in" />Stock In</Link></Button>}
+            />
+            <Table>
+              <THead>
+                <tr><TH>Product</TH><TH className="w-40">Code</TH>{!branch && <TH className="w-28">Branch</TH>}<TH align="right" className="w-36">Sold before stock-in</TH><TH className="w-32">Since</TH></tr>
+              </THead>
+              <TBody>
+                {s.waiting!.map((w) => (
+                  <TR key={`${w.product_id}-${w.branch}`} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/inventory/${w.product_id}`)}>
+                    <TD className="font-medium"><ProductName p={w} /></TD>
+                    <TD><Code>{w.code}</Code></TD>
+                    {!branch && <TD>{w.branch}</TD>}
+                    <TD align="right" className="font-semibold text-amber-700">{w.owed}</TD>
+                    <TD className="tabular text-slate-600">{fmtDate(w.since)}</TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          </Card>
+        )}
+
         <Card className="overflow-hidden">
           <CardHeader
             title="Recent movements"
-            description="Latest stock in and stock out across all products"
+            description={branch ? `Latest stock in and stock out at ${branch}` : "Latest stock in and stock out in all branches"}
             actions={<Button variant="ghost" size="sm" asChild><Link to="/history"><History />View all</Link></Button>}
           />
           {summary.isPending ? (
@@ -75,6 +104,7 @@ export default function Overview() {
                   <TH className="w-28">Date</TH>
                   <TH>Product</TH>
                   <TH className="w-36">Code</TH>
+                  {!branch && <TH className="w-28">Branch</TH>}
                   <TH className="w-24">Direction</TH>
                   <TH className="w-48">Reason</TH>
                   <TH align="right" className="w-20">Qty</TH>
@@ -89,6 +119,7 @@ export default function Overview() {
                       <TD className="whitespace-nowrap text-slate-600 tabular">{fmtDate(m.date)}</TD>
                       <TD className="font-medium"><ProductName p={m} /></TD>
                       <TD><Code>{m.code}</Code></TD>
+                      {!branch && <TD>{m.branch}</TD>}
                       <TD>
                         <span className={cn("inline-flex items-center gap-1 text-[12.5px] font-medium", out ? "text-out" : "text-in")}>
                           {out ? <ArrowUpFromLine className="size-3.5" /> : <ArrowDownToLine className="size-3.5" />}

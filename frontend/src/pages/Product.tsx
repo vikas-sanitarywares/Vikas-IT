@@ -4,11 +4,12 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, ChevronRight, Download, FileSpreadsheet, Info, Pencil, Printer, Trash2, Inbox } from "lucide-react";
 import { toast } from "sonner";
 import { PageBody, PageHeader } from "@/components/AppShell";
+import { useAuth } from "@/components/AuthGate";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardHeader, Code, EmptyState, ErrorState, Field, Input, Loading, Segmented, Tip } from "@/components/ui/primitives";
 import { ConfirmDialog, Select } from "@/components/ui/overlays";
 import { Table, TBody, TD, TFoot, TH, THead, TR } from "@/components/ui/table";
-import { ProductFormDialog, ProductName, ReasonText, StockBadge } from "@/components/products";
+import { EarlyBadge, ProductFormDialog, ProductName, ReasonText, StockBadge } from "@/components/products";
 import { api, type Movement } from "@/lib/api";
 import { useConfig, useProduct, useRefreshStock } from "@/lib/queries";
 import { cn, fmtDate, fmtNum, fmtTime, matchPreset, presetRange, PRESETS, type Preset } from "@/lib/utils";
@@ -32,6 +33,7 @@ const HeadTip = ({ label, tip, right }: { label: string; tip: string; right?: bo
 
 export default function ProductPage() {
   const id = Number(useParams().id);
+  const { isAdmin } = useAuth();
   const config = useConfig();
   const product = useProduct(id);
   const refresh = useRefreshStock();
@@ -117,7 +119,7 @@ export default function ProductPage() {
                   <StockBadge balance={p.balance} />
                 </div>
               </div>
-              <Button variant="ghost" size="sm" className="no-print" onClick={() => setEditing(true)}><Pencil />Edit name / brand</Button>
+              <Button variant="outline" size="sm" className="no-print" onClick={() => setEditing(true)}><Pencil />Edit product details</Button>
             </div>
 
             <Card className="print-plain flex flex-wrap items-center gap-x-7 gap-y-3 px-5 py-4">
@@ -235,7 +237,7 @@ export default function ProductPage() {
                                 <>
                                   <TD>{r.voucher_no}</TD>
                                   <TD>{r.branch}</TD>
-                                  <TD>{r.type === "OPENING" ? "Opening stock" : r.party}</TD>
+                                  <TD>{r.type === "OPENING" ? "Opening stock" : r.party}{r.early && <span className="ml-1.5"><EarlyBadge /></span>}</TD>
                                   <TD>{p.unit}</TD>
                                 </>
                               ) : (
@@ -257,14 +259,15 @@ export default function ProductPage() {
                                 <td colSpan={colCount} className="border-b border-slate-200 bg-slate-50 px-4 py-3">
                                   <div className="flex flex-wrap items-center gap-x-7 gap-y-1.5 pl-6 text-[12.5px]">
                                     <Detail k="Reason" v={r.type === "OPENING" ? "Opening stock" : r.reason || "Not specified"} />
+                                    {r.early && <Detail k="Note" v="Sold before this stock was entered with Stock In" />}
                                     {r.remarks && <Detail k="Remarks" v={r.remarks} />}
                                     {r.party && <Detail k="Party" v={r.party} />}
                                     {r.voucher_no && <Detail k="Voucher / bill no" v={r.voucher_no} />}
                                     {r.branch && <Detail k="Branch" v={r.branch} />}
                                     <Detail k="Entered" v={`${fmtDate(r.created_at)} ${fmtTime(r.created_at)}`} />
-                                    <Button variant="ghost" size="sm" className="ml-auto text-out hover:bg-out-soft hover:text-out" onClick={(e) => { e.stopPropagation(); setDel(r); }}>
+                                    {isAdmin && <Button variant="ghost" size="sm" className="ml-auto text-out hover:bg-out-soft hover:text-out" onClick={(e) => { e.stopPropagation(); setDel(r); }}>
                                       <Trash2 />Delete this entry
-                                    </Button>
+                                    </Button>}
                                   </div>
                                 </td>
                               </tr>

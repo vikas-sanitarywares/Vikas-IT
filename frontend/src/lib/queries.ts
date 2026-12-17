@@ -10,6 +10,8 @@ export const useSummary = () => useQuery({ queryKey: ["summary"], queryFn: api.s
  *  filtered, sorted and paged in the browser. */
 export const useProducts = () => useQuery({ queryKey: ["products"], queryFn: api.products, staleTime: 30_000 });
 
+export const useWaiting = () => useQuery({ queryKey: ["waiting"], queryFn: api.waiting });
+
 export const useProduct = (id: number) =>
   useQuery({ queryKey: ["product", id], queryFn: () => api.product(id), enabled: id > 0 });
 
@@ -18,7 +20,7 @@ export function useRefreshStock() {
   const qc = useQueryClient();
   return () =>
     Promise.all(
-      ["summary", "products", "product", "ledger", "history", "barcodes"].map((k) =>
+      ["summary", "products", "product", "ledger", "history", "barcodes", "waiting"].map((k) =>
         qc.invalidateQueries({ queryKey: [k] }),
       ),
     );
