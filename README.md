@@ -116,7 +116,7 @@ The database tables are unchanged. The reason is saved at the start of each move
 
 ## Settings
 
-Environment variables: `SHOP_NAME`, `SHOP_PLACE`, `DEFAULT_BRANCH` (default Kakkanad: where entries without a branch belong), `BRANCHES` (default `Kakkanad,Ernakulam`), `PORT` (5000), `HOST`, `INVENTORY_DB` (database file), `SESSION_IDLE_HOURS` (12), `SESSION_MAX_DAYS` (7), `COOKIE_SECURE=1` (only when served over https).
+Environment variables: `SHOP_NAME`, `SHOP_PLACE`, `DEFAULT_BRANCH` (default Kakkanad: where entries without a branch belong), `BRANCHES` (default `Kakkanad,Ernakulam`), `PORT` (5000), `HOST`, `INVENTORY_DB` (database file), `SESSION_IDLE_HOURS` (12), `SESSION_MAX_DAYS` (7), `COOKIE_SECURE=1` (only when served over https), `DATABASE_URL` (Postgres / Supabase), `SETUP_CODE` (needed to create the first admin), `APP_TIMEZONE` (Asia/Kolkata).
 
 ## Changing the screens
 
@@ -128,8 +128,30 @@ cd frontend; npm install; npm run build
 
 While working on them, `npm run dev` serves the screens with live reload at <http://localhost:5173>. It talks to the Python app on port 5000.
 
+## Online: Supabase + Vercel
+
+The register can run as a website. The database is in **Supabase** (Postgres) and the screens and API are on **Vercel**. Without `DATABASE_URL` it uses the local SQLite file `data\inventory.db`, as before.
+
+**1. Supabase connection string.** In your Supabase project, open **Connect** (or Project Settings → Database). Copy the **Transaction pooler** string (port `6543`) and put your database password in place of `[YOUR-PASSWORD]`. The register creates its tables itself on first start.
+
+**2. Vercel.**
+- Sign up at vercel.com with GitHub. Choose **Add New → Project** and import this repository. Leave the framework as "Other"; `vercel.json` has the settings.
+- Under **Environment Variables**, add:
+  - `DATABASE_URL`: the Supabase string from step 1.
+  - `SETUP_CODE`: a private code you choose. Creating the first admin on the empty site asks for it, so nobody else can.
+  - `COOKIE_SECURE` = `1`
+- Click **Deploy**. Open the site, enter the setup code, and create the admin. Then import the Stock Master and add staff.
+
+**3. This PC (run.bat).** Copy `.env.example` to `.env` and paste the same `DATABASE_URL`. `run.bat` then shows the same stock as the website. `.env` is never committed. Remove `.env` to go back to the local file.
+
+Later changes deploy automatically when pushed to `main`. Before pushing changes to the screens, build them (`npm run build` in `frontend`); the built files in `inventory/web` are what Vercel serves.
+
+Notes: the server uses India time (`APP_TIMEZONE`, default Asia/Kolkata), also on Vercel. Excel uploads must be under 4.5 MB on Vercel.
+
 ## Tests
 
 ```powershell
 python -m pytest -q
 ```
+
+To run the same tests on Postgres, point `TEST_DATABASE_URL` at an empty, throwaway database (every test drops all its tables first; never use a real one).

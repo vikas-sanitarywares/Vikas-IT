@@ -5,12 +5,18 @@ Run:  python -m inventory.app      then open http://localhost:5000
 import datetime as dt
 import io
 import os
+import time
 
 import openpyxl
 from flask import Flask, g, jsonify, request, send_file, send_from_directory
 from openpyxl.styles import Alignment, Font
 
 from . import auth, db, importers
+
+# Dates and times are the shop's (India), also on servers that run in UTC such as Vercel.
+if hasattr(time, "tzset"):
+    os.environ["TZ"] = os.environ.get("APP_TIMEZONE", "Asia/Kolkata")
+    time.tzset()
 
 SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
@@ -31,7 +37,7 @@ def create_app(db_path=None):
         return g.conn
 
     # The sign-in tables are new and separate; create them if missing.
-    c0 = db.connect(app.config["DB_PATH"])
+    c0 = db.migrate(app.config["DB_PATH"])
     auth.migrate(c0)
     c0.close()
     auth.register(app, conn, SHOP_NAME, SHOP_PLACE)
@@ -193,7 +199,7 @@ def create_app(db_path=None):
     def unlink_barcode(barcode):
         c = conn()
         with db.tx(c):
-            n = c.execute("DELETE FROM barcodes WHERE barcode = ?", (barcode,)).rowcount
+            n = c.execute("DELETE FROM barcodes WHERE lower(barcode) = lower(?)", (barcode,)).rowcount
         if not n:
             return jsonify(error="Barcode link not found"), 404
         return jsonify(ok=True)
@@ -364,8 +370,25 @@ def create_app(db_path=None):
     return app
 
 
+def load_env_file(path=os.path.join(os.path.dirname(WEB), "..", ".env")):
+    """Read KEY=value lines from .env next to run.bat (e.g. DATABASE_URL for Supabase).
+    Values already set in the environment win."""
+    path = os.path.normpath(path)
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
 if __name__ == "__main__":
+    load_env_file()
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", 5000))
     print(f"Stock register running: open http://localhost:{port}")
-    create_app().run(host=host, port=port, debug=False)
+    url = os.environ.get("DATABASE_URL")
+    print("Database:", "Supabase / Postgres" if url else db.DEFAULT_PATH)
+    create_app(url or None).run(host=host, port=port, debug=False)

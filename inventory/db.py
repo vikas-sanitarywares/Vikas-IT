@@ -13,7 +13,10 @@ import re
 import sqlite3
 from contextlib import contextmanager
 
-DEFAULT_PATH = os.environ.get(
+from . import pg
+
+# DATABASE_URL (postgresql://..., e.g. Supabase) wins; otherwise a SQLite file.
+DEFAULT_PATH = os.environ.get("DATABASE_URL") or os.environ.get(
     "INVENTORY_DB",
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "inventory.db"),
 )
@@ -71,7 +74,7 @@ def where_branch(branch, alias="m."):
     """SQL ' AND ...' limiting movements to one branch (nothing for all branches)."""
     if not branch:
         return "", []
-    return (f" AND (CASE WHEN {alias}branch = '' THEN ? ELSE {alias}branch END) = ? COLLATE NOCASE",
+    return (f" AND lower(CASE WHEN {alias}branch = '' THEN ? ELSE {alias}branch END) = lower(?)",
             [DEFAULT_BRANCH, branch])
 
 
@@ -81,6 +84,8 @@ def branch_of(row):
 
 def connect(path=None):
     path = path or DEFAULT_PATH
+    if pg.is_url(path):
+        return pg.Connection(path)  # tables are created once, by migrate()
     if path != ":memory:":
         os.makedirs(os.path.dirname(path), exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False)
@@ -89,6 +94,19 @@ def connect(path=None):
     conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA)
     return conn
+
+
+def migrate(path=None):
+    """Create any missing tables (both the stock and the sign-in tables on Postgres)."""
+    path = path or DEFAULT_PATH
+    conn = connect(path)
+    try:
+        if pg.is_url(path):
+            conn.executescript(pg.SCHEMA)
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 
 @contextmanager
@@ -110,10 +128,10 @@ def find_product(conn, code):
     code = (code or "").strip()
     if not code:
         return None
-    row = conn.execute("SELECT * FROM products WHERE code = ?", (code,)).fetchone()
+    row = conn.execute("SELECT * FROM products WHERE lower(code) = lower(?)", (code,)).fetchone()
     if row is None:
         row = conn.execute(
-            "SELECT p.* FROM barcodes b JOIN products p ON p.id = b.product_id WHERE b.barcode = ?",
+            "SELECT p.* FROM barcodes b JOIN products p ON p.id = b.product_id WHERE lower(b.barcode) = lower(?)",
             (code,),
         ).fetchone()
     return row
@@ -135,13 +153,13 @@ def resolve_scan(conn, code):
     code = (code or "").strip()
     if not code:
         return None, 0
-    row = conn.execute("SELECT * FROM products WHERE code = ?", (code,)).fetchone()
+    row = conn.execute("SELECT * FROM products WHERE lower(code) = lower(?)", (code,)).fetchone()
     if row is not None:
         return row, 1
     m = PACK.match(code)
     units = int(m.group(1)) if m and int(m.group(1)) > 0 else 1
     row = conn.execute(
-        "SELECT p.* FROM barcodes b JOIN products p ON p.id = b.product_id WHERE b.barcode = ?",
+        "SELECT p.* FROM barcodes b JOIN products p ON p.id = b.product_id WHERE lower(b.barcode) = lower(?)",
         (code,)).fetchone()
     if row is not None:
         return row, units
@@ -186,7 +204,9 @@ def search_products(conn, q="", limit=50, in_stock_only=False, offset=0, stock=N
         args.append(product_id)
     if in_stock_only:
         stock = "in"
-    having = {"in": "HAVING balance > 0", "out": "HAVING balance <= 0"}.get(stock, "")
+    # (Postgres can't use the "balance" alias in HAVING, so the sum is repeated.)
+    having = {"in": f"HAVING COALESCE(SUM({SIGNED}),0) > 0",
+              "out": f"HAVING COALESCE(SUM({SIGNED}),0) <= 0"}.get(stock, "")
     sql = f"""
         SELECT p.*,
                COALESCE(SUM(CASE WHEN m.type='OPENING' THEN m.qty END),0) AS opening,
@@ -209,7 +229,7 @@ def upsert_product(conn, code, description, brand="Kohler", unit="Nos"):
     """Insert a product, or update its description/brand if the code exists.
     Returns 'added' or 'updated'."""
     code = str(code).strip()
-    existing = conn.execute("SELECT id FROM products WHERE code = ?", (code,)).fetchone()
+    existing = conn.execute("SELECT id FROM products WHERE lower(code) = lower(?)", (code,)).fetchone()
     if existing:
         # A blank description in the file never wipes a name that was typed in here.
         conn.execute(
@@ -242,11 +262,11 @@ def link_barcode(conn, barcode, product_id, move=False):
     barcode = barcode.strip()
     if not barcode:
         raise ValueError("Barcode is empty")
-    clash = conn.execute("SELECT id FROM products WHERE code = ?", (barcode,)).fetchone()
+    clash = conn.execute("SELECT id FROM products WHERE lower(code) = lower(?)", (barcode,)).fetchone()
     if clash and clash["id"] != product_id:
         raise ValueError(f"{barcode} is already the product code of another product")
     current = conn.execute(
-        "SELECT p.* FROM barcodes b JOIN products p ON p.id = b.product_id WHERE b.barcode = ?",
+        "SELECT p.* FROM barcodes b JOIN products p ON p.id = b.product_id WHERE lower(b.barcode) = lower(?)",
         (barcode,)).fetchone()
     if current and current["id"] != product_id and not move:
         raise BarcodeInUse(barcode, current)
@@ -371,7 +391,7 @@ def units_in_stock(conn, branch=None):
     """Total units on hand across all products (products below zero count as zero)."""
     bw, ba = where_branch(branch)
     row = conn.execute(f"""
-        SELECT COALESCE(SUM(CASE WHEN b > 0 THEN b ELSE 0 END), 0), COALESCE(SUM(b > 0), 0)
+        SELECT COALESCE(SUM(CASE WHEN b > 0 THEN b ELSE 0 END), 0), COALESCE(SUM(CASE WHEN b > 0 THEN 1 ELSE 0 END), 0)
         FROM (SELECT SUM({SIGNED}) AS b FROM movements m WHERE 1=1{bw} GROUP BY m.product_id)""",
         ba).fetchone()
     return {"units": row[0], "products": row[1]}
@@ -557,7 +577,7 @@ def waiting_for_stock_in(conn, branch=None):
     rows = conn.execute(f"""
         SELECT p.id, p.code, p.description, SUM({SIGNED}) AS balance
         FROM movements m JOIN products p ON p.id = m.product_id WHERE 1=1{bw}
-        GROUP BY p.id HAVING balance < 0 ORDER BY p.description COLLATE NOCASE""", ba).fetchall()
+        GROUP BY p.id HAVING SUM({SIGNED}) < 0 ORDER BY p.description COLLATE NOCASE""", ba).fetchall()
     out = []
     for r in rows:
         running, since = 0, None

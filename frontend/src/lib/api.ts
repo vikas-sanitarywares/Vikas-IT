@@ -112,6 +112,8 @@ export interface AuthStatus {
   shop: string;
   place: string;
   setup_needed: boolean;
+  /** The website asks for its setup code before the first admin is created. */
+  setup_code_required?: boolean;
   branches: string[];
   user: Me | null;
   idle_hours: number;
@@ -245,7 +247,7 @@ export const api = {
 
   // sign-in and sessions
   authStatus: () => request<AuthStatus>("/api/auth/status"),
-  setup: (body: { username: string; name: string; password: string }) =>
+  setup: (body: { username: string; name: string; password: string; setup_code?: string }) =>
     request<{ user: Me }>("/api/auth/setup", json("POST", body)),
   login: (username: string, password: string) =>
     request<{ user: Me }>("/api/auth/login", json("POST", { username, password })),

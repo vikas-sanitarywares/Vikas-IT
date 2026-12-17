@@ -149,3 +149,16 @@ def test_other_site_cannot_post(app):
     a = setup_admin(app)
     r = a.post("/api/auth/logout", headers={"Origin": "http://evil.example"})
     assert r.status_code == 403
+
+
+def test_setup_code_protects_a_public_site(tmp_path, monkeypatch):
+    monkeypatch.setenv("SETUP_CODE", "test-setup-code")
+    app = create_app(str(tmp_path / "t.db"))
+    c = app.test_client()
+    assert c.get("/api/auth/status").json["setup_code_required"] is True
+    r = c.post("/api/auth/setup", json={"username": "admin", "password": PW})
+    assert r.status_code == 400 and "setup code" in r.json["error"]
+    r = c.post("/api/auth/setup", json={"username": "admin", "password": PW, "setup_code": "wrong"})
+    assert r.status_code == 400
+    r = c.post("/api/auth/setup", json={"username": "admin", "password": PW, "setup_code": "test-setup-code"})
+    assert r.status_code == 201

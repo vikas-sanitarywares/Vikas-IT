@@ -16,6 +16,7 @@ Two new tables only (users, sessions); the stock tables are not touched.
 """
 import datetime as dt
 import hashlib
+import hmac
 import os
 import secrets
 import threading
@@ -54,6 +55,8 @@ CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
 
 def migrate(conn):
     """Create the sign-in tables; add columns that came later to an existing users table."""
+    if getattr(conn, "is_pg", False):
+        return  # on Postgres, db.migrate() already made them (with every column)
     conn.executescript(SCHEMA)
     cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
     if "branch" not in cols:
@@ -130,7 +133,7 @@ def create_user(conn, username, name, password, role="staff", branch=""):
         raise AuthError("Role must be admin or staff")
     branch = _staff_branch(role, branch)
     check_password(password)
-    if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+    if conn.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", (username,)).fetchone():
         raise AuthError(f"The username {username} is already taken")
     cur = conn.execute(
         "INSERT INTO users (username, name, password_hash, role, branch) VALUES (?,?,?,?,?)",
@@ -257,6 +260,9 @@ def register(app, conn, shop="", place=""):
     """Add the sign-in routes and the guard that protects every other /api route."""
     throttle = Throttle()
     secure = os.environ.get("COOKIE_SECURE") == "1"  # set when served over https
+    # On a public website, creating the first admin also needs this code, so a
+    # stranger who opens the empty site first can't take it over.
+    setup_code = os.environ.get("SETUP_CODE", "")
 
     def set_cookie(resp, token):
         resp.set_cookie(COOKIE, token, max_age=int(MAX_AGE.total_seconds()), httponly=True,
@@ -315,7 +321,7 @@ def register(app, conn, shop="", place=""):
         c = conn()
         row = session_for(c, request.cookies.get(COOKIE))
         return jsonify(shop=shop, place=place, setup_needed=user_count(c) == 0,
-                       branches=db.BRANCHES,
+                       branches=db.BRANCHES, setup_code_required=bool(setup_code),
                        user=me(row) if row else None,
                        idle_hours=IDLE.total_seconds() / 3600)
 
@@ -323,6 +329,8 @@ def register(app, conn, shop="", place=""):
     def auth_setup():
         """Create the first admin. Only possible while there are no users at all."""
         b = body()
+        if setup_code and not hmac.compare_digest(str(b.get("setup_code", "")), setup_code):
+            raise AuthError("Wrong setup code. It's the SETUP_CODE set for this website.")
         c = conn()
         c.execute("BEGIN IMMEDIATE")
         try:
@@ -346,7 +354,7 @@ def register(app, conn, shop="", place=""):
         if wait:
             return jsonify(error=f"Too many wrong passwords. Try again in {wait} seconds."), 429
         c = conn()
-        u = c.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+        u = c.execute("SELECT * FROM users WHERE lower(username) = lower(?)", (username,)).fetchone()
         # Check a hash even for unknown names, so timing doesn't reveal which names exist.
         ok = check_password_hash(u["password_hash"] if u else DUMMY_HASH, str(b.get("password", ""))) and u is not None
         if not ok:

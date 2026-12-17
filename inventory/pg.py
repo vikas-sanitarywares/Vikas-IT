@@ -1,0 +1,170 @@
+"""Postgres (Supabase) support.
+
+The register's queries are written for SQLite. This module gives a Postgres
+connection the same small interface the code uses (execute / fetchone /
+fetchall / rowcount / lastrowid / rows by name or position), and translates
+the few SQLite-only bits of SQL:
+
+    ?                -> %s placeholders
+    LIKE             -> ILIKE (SQLite's LIKE ignores case)
+    COLLATE NOCASE   -> dropped (lookups that must ignore case use lower())
+    BEGIN IMMEDIATE  -> BEGIN
+    INSERT ...       -> INSERT ... RETURNING id (for lastrowid)
+
+The connection runs in autocommit mode; db.tx() and the sign-in code send
+BEGIN / COMMIT themselves, exactly as with SQLite. Values are bound on the
+client (no prepared statements), so it works through Supabase's pooler.
+"""
+import decimal
+import re
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS products (
+    id          BIGSERIAL PRIMARY KEY,
+    code        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    brand       TEXT NOT NULL DEFAULT 'Kohler',
+    unit        TEXT NOT NULL DEFAULT 'Nos',
+    created_at  TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_products_code ON products (lower(code));
+
+CREATE TABLE IF NOT EXISTS barcodes (
+    barcode    TEXT PRIMARY KEY,
+    product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_barcodes_lower ON barcodes (lower(barcode));
+
+CREATE TABLE IF NOT EXISTS movements (
+    id         BIGSERIAL PRIMARY KEY,
+    product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    date       TEXT NOT NULL,
+    type       TEXT NOT NULL CHECK (type IN ('OPENING','IN','OUT')),
+    qty        INTEGER NOT NULL CHECK (qty > 0),
+    voucher_no TEXT NOT NULL DEFAULT '',
+    branch     TEXT NOT NULL DEFAULT '',
+    party      TEXT NOT NULL DEFAULT '',
+    note       TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS')
+);
+CREATE INDEX IF NOT EXISTS ix_mov_product_date ON movements(product_id, date, id);
+CREATE INDEX IF NOT EXISTS ix_mov_date ON movements(date);
+
+CREATE TABLE IF NOT EXISTS users (
+    id            BIGSERIAL PRIMARY KEY,
+    username      TEXT NOT NULL,
+    name          TEXT NOT NULL DEFAULT '',
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('admin','staff')),
+    active        INTEGER NOT NULL DEFAULT 1,
+    branch        TEXT NOT NULL DEFAULT '',
+    created_at    TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_users_username ON users (lower(username));
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id         BIGSERIAL PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    last_seen  TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    user_agent TEXT NOT NULL DEFAULT '',
+    ip         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
+"""
+
+# Tables with an id column, so an INSERT can report the new row's id.
+ID_TABLES = {"products", "movements", "users", "sessions"}
+_INSERT = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.IGNORECASE)
+
+
+def is_url(path):
+    return isinstance(path, str) and path.startswith(("postgres://", "postgresql://"))
+
+
+def translate(sql):
+    sql = sql.replace("%", "%%").replace("?", "%s")
+    sql = re.sub(r"\s+COLLATE\s+NOCASE", "", sql, flags=re.IGNORECASE)
+    sql = re.sub(r"\bLIKE\b", "ILIKE", sql)
+    sql = re.sub(r"^\s*BEGIN\s+IMMEDIATE\b", "BEGIN", sql, flags=re.IGNORECASE)
+    m = _INSERT.match(sql)
+    if m and m.group(1).lower() in ID_TABLES and "RETURNING" not in sql.upper():
+        sql = sql.rstrip().rstrip(";") + " RETURNING id"
+    return sql
+
+
+def _plain(v):
+    # SUM over integers comes back as Decimal; the app expects whole numbers.
+    if isinstance(v, decimal.Decimal):
+        return int(v) if v == v.to_integral_value() else float(v)
+    return v
+
+
+class Row(dict):
+    """A row readable by column name (row["code"]) or position (row[0]), like sqlite3.Row.
+    Positions are kept separately: two unnamed columns can share a name."""
+
+    def __init__(self, names, values):
+        super().__init__(zip(names, values))
+        self._values = list(values)
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
+class Cursor:
+    def __init__(self, cur, inserted):
+        self._cur = cur
+        self.rowcount = cur.rowcount
+        self.lastrowid = None
+        self._first = None
+        if inserted and cur.description:
+            self._first = cur.fetchone()
+            self.lastrowid = self._first[0] if self._first else None
+
+    def _row(self, t):
+        if t is None:
+            return None
+        names = [d.name for d in self._cur.description]
+        return Row(names, [_plain(v) for v in t])
+
+    def fetchone(self):
+        if self._cur.description is None:
+            return None
+        return self._row(self._cur.fetchone())
+
+    def fetchall(self):
+        if self._cur.description is None:
+            return []
+        return [self._row(t) for t in self._cur.fetchall()]
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+class Connection:
+    is_pg = True
+
+    def __init__(self, url):
+        import psycopg
+        self._conn = psycopg.connect(url, autocommit=True, prepare_threshold=None,
+                                     cursor_factory=psycopg.ClientCursor, connect_timeout=10)
+
+    def execute(self, sql, args=()):
+        q = translate(sql)
+        cur = self._conn.cursor()
+        cur.execute(q, list(args) if args else None)
+        return Cursor(cur, inserted=q.rstrip().upper().endswith("RETURNING ID"))
+
+    def executescript(self, script):
+        self._conn.execute(script)
+
+    def commit(self):
+        pass  # autocommit; explicit transactions send COMMIT themselves
+
+    def close(self):
+        self._conn.close()

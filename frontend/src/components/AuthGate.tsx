@@ -108,7 +108,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       </Screen>
     );
   const s = status.data;
-  if (s.setup_needed) return <SetupScreen shop={s.shop} onDone={signedIn} />;
+  if (s.setup_needed) return <SetupScreen shop={s.shop} needsCode={!!s.setup_code_required} onDone={signedIn} />;
   if (!value) return <LoginScreen shop={s.shop} place={s.place} ended={ended} idleHours={s.idle_hours} onDone={signedIn} />;
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -194,7 +194,8 @@ function LoginScreen({ shop, place, ended, idleHours, onDone }: { shop: string; 
   );
 }
 
-function SetupScreen({ shop, onDone }: { shop: string; onDone: () => void }) {
+function SetupScreen({ shop, needsCode, onDone }: { shop: string; needsCode: boolean; onDone: () => void }) {
+  const [code, setCode] = React.useState("");
   const [name, setName] = React.useState("");
   const [username, setUsername] = React.useState("admin");
   const [password, setPassword] = React.useState("");
@@ -208,7 +209,7 @@ function SetupScreen({ shop, onDone }: { shop: string; onDone: () => void }) {
     setBusy(true);
     setError("");
     try {
-      await api.setup({ username: username.trim(), name: name.trim(), password });
+      await api.setup({ username: username.trim(), name: name.trim(), password, setup_code: needsCode ? code.trim() : undefined });
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -224,6 +225,11 @@ function SetupScreen({ shop, onDone }: { shop: string; onDone: () => void }) {
         <p className="-mt-2 text-[13px] text-slate-500">
           The admin can do everything, including adding staff accounts. Your stock data is not changed.
         </p>
+        {needsCode && (
+          <Field label="Setup code" hint="The SETUP_CODE set in Vercel for this website.">
+            <PasswordInput value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" required />
+          </Field>
+        )}
         <Field label="Your name">
           <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus className="h-10" placeholder="e.g. Vikas" />
         </Field>
@@ -238,7 +244,7 @@ function SetupScreen({ shop, onDone }: { shop: string; onDone: () => void }) {
         </Field>
         {mismatch && <p className="-mt-2 text-[12px] text-out">The two passwords don't match.</p>}
         {error && <Callout tone="error">{error}</Callout>}
-        <Button type="submit" size="lg" disabled={busy || !username.trim() || password.length < 8 || password !== again}>
+        <Button type="submit" size="lg" disabled={busy || !username.trim() || password.length < 8 || password !== again || (needsCode && !code.trim())}>
           {busy ? "Creating…" : "Create admin and sign in"}
         </Button>
       </form>
