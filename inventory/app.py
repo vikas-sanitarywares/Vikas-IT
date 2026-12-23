@@ -417,6 +417,14 @@ def create_app(db_path=None):
         return jsonify(importers.import_ledger(conn(), upload(), replace=request.form.get("replace") == "1",
                                                branch=need_branch()))
 
+    @app.post("/api/import/barcodes")
+    def imp_barcodes():
+        """Barcode mappings from Excel. Without apply=1 it only checks the file."""
+        import json
+        move = json.loads(request.form.get("move") or "[]")
+        return jsonify(importers.import_barcodes(conn(), upload(), apply=request.form.get("apply") == "1",
+                                                 move=[str(m) for m in move]))
+
     @app.post("/api/import/opening")
     def imp_opening():
         date = request.form.get("date") or dt.date.today().isoformat()

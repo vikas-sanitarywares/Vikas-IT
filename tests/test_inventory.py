@@ -402,3 +402,39 @@ def test_bulk_import_matches_row_by_row_rules(tmp_path):
         db.set_openings(c, [(1, 4)], "2026-04-01", branch="Kakkanad")
     assert db.balance(c, 1, branch="Kakkanad") == 4
     assert db.balance(c, 1, branch="Ernakulam") == 0
+
+
+def test_barcode_import_checks_first_and_moves_only_when_ticked(client):
+    for code, desc in (("A1", "Tap"), ("B2", "Basin"), ("C3", "Cistern")):
+        client.post("/api/products", json={"code": code, "description": desc})
+    ids = {p["code"]: p["id"] for p in client.get("/api/products?limit=50").json}
+    assert client.post("/api/barcodes", json={"barcode": "OLD-1", "product_id": ids["A1"]}).status_code in (200, 201)
+    assert client.post("/api/barcodes", json={"barcode": "MOVE-1", "product_id": ids["A1"]}).status_code in (200, 201)
+    sheet = [["Barcode", "Product code"],
+             ["NEW-1", "b2"],                 # new (code matched in any case)
+             [8901234567890.0, "C3"],         # new; Excel number -> text without ".0"
+             ["OLD-1", "A1"],                 # already linked to A1
+             ["MOVE-1", "B2"],                # linked to A1: moves only if ticked
+             ["NEW-2", "ZZ9"],                # unknown product code
+             ["B2", "C3"],                    # is another product's code
+             ["new-1", "C3"],                 # repeated with a different product
+             ["", "A1"]]                      # empty barcode
+    def send(**form):
+        return client.post("/api/import/barcodes", data={"file": (xlsx(sheet), "b.xlsx"), **form},
+                           content_type="multipart/form-data")
+    r = send().json   # check only
+    assert r["applied"] is False
+    assert [x["barcode"] for x in r["new"]] == ["NEW-1", "8901234567890"]
+    assert [x["barcode"] for x in r["same"]] == ["OLD-1"]
+    assert [(x["barcode"], x["current_code"], x["code"]) for x in r["moves"]] == [("MOVE-1", "A1", "B2")]
+    assert [x["code"] for x in r["unknown"]] == ["ZZ9"]
+    assert len(r["problems"]) == 3
+    links = lambda: {b["barcode"]: b["code"] for b in client.get("/api/barcodes").json}
+    assert links() == {"OLD-1": "A1", "MOVE-1": "A1"}   # nothing written yet
+    r = send(apply="1").json   # save without ticking the move
+    assert (r["added"], r["moved"]) == (2, 0)
+    assert links() == {"OLD-1": "A1", "MOVE-1": "A1", "NEW-1": "B2", "8901234567890": "C3"}
+    r = send(apply="1", move='["MOVE-1"]').json   # now ticked
+    assert (r["added"], r["moved"]) == (0, 1)
+    assert links()["MOVE-1"] == "B2"
+    assert client.get("/api/lookup?code=8901234567890").json["code"] == "C3"

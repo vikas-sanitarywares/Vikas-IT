@@ -158,3 +158,91 @@ def import_opening(conn, fileobj, date, branch=None):
             done += 1
         db.set_openings(conn, items, date, branch=branch)
     return {"set": done, "unknown_codes": unknown}
+
+
+def _cell_text(v):
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)   # long numeric barcodes come out of Excel as numbers
+    return str(v).strip() if v is not None else ""
+
+
+def import_barcodes(conn, fileobj, apply=False, move=()):
+    """Barcode mappings from an Excel file with Barcode and Product code columns.
+
+    Every row is sorted into: new (will be linked), same (already linked to
+    that product), moves (linked to a different product: changed only for the
+    barcodes listed in `move`), unknown (no such product code: skipped, products
+    are never created) and problems (skipped, with the reason).
+    With apply=False nothing is written. With apply=True the new links and the
+    chosen moves are saved together, or nothing is."""
+    ws = openpyxl.load_workbook(fileobj, read_only=True, data_only=True).active
+    hdr, cols = _find_header(ws, {
+        "barcode": ["barcode", "boxbarcode", "ean", "scancode"],
+        "code": ["productcode", "code", "short", "itemcode", "productid", "product"],
+    })
+    rows = []
+    for n, row in enumerate(ws.iter_rows(min_row=hdr + 1, values_only=True), start=hdr + 1):
+        get = lambda k: _cell_text(row[cols[k]]) if cols[k] < len(row) else ""
+        barcode, code = get("barcode"), get("code")
+        if barcode or code:
+            rows.append((n, barcode, code))
+    move = {m.lower() for m in move}
+
+    def sort_rows():
+        products = {r["code"].lower(): r for r in
+                    conn.execute("SELECT id, code, description FROM products").fetchall()}
+        by_id = {r["id"]: r for r in products.values()}
+        links = {r["barcode"].lower(): r["product_id"] for r in
+                 conn.execute("SELECT barcode, product_id FROM barcodes").fetchall()}
+        out = {"new": [], "same": [], "moves": [], "unknown": [], "problems": []}
+        seen = {}
+        for n, barcode, code in rows:
+            item = {"row": n, "barcode": barcode, "code": code}
+            if not barcode or not code:
+                out["problems"].append(item | {"why": "Barcode or product code is empty"})
+                continue
+            p = products.get(code.lower())
+            if p is None:
+                out["unknown"].append(item)
+                continue
+            item |= {"code": p["code"], "description": p["description"]}
+            key = barcode.lower()
+            if key in seen:
+                if seen[key] != p["id"]:
+                    out["problems"].append(item | {"why": "Listed again for a different product; the first row is used"})
+                continue
+            seen[key] = p["id"]
+            own = products.get(key)
+            if own is not None:
+                why = ("It is this product's own code; it scans without a link" if own["id"] == p["id"]
+                       else f"It is the product code of {own['code']}")
+                out["problems"].append(item | {"why": why})
+            elif key not in links:
+                out["new"].append(item)
+            elif links[key] == p["id"]:
+                out["same"].append(item)
+            else:
+                cur = by_id.get(links[key])
+                out["moves"].append(item | {"current_code": cur["code"] if cur else "",
+                                            "current_description": cur["description"] if cur else ""})
+        return out
+
+    if not apply:
+        return sort_rows() | {"applied": False}
+    with db.tx(conn):
+        out = sort_rows()
+        new = out["new"]
+        chosen = [r for r in out["moves"] if r["barcode"].lower() in move]
+        pid = {}
+        if new or chosen:
+            pid = {r["code"].lower(): r["id"] for r in conn.execute("SELECT id, code FROM products").fetchall()}
+        for i in range(0, len(new), db.BATCH):
+            chunk = new[i:i + db.BATCH]
+            conn.execute("INSERT INTO barcodes (barcode, product_id) VALUES "
+                         + ", ".join(["(?, ?)"] * len(chunk)),
+                         [v for r in chunk for v in (r["barcode"], pid[r["code"].lower()])])
+        for r in chosen:   # only the barcodes the user ticked to move
+            conn.execute("UPDATE barcodes SET product_id = ? WHERE lower(barcode) = lower(?)",
+                         (pid[r["code"].lower()], r["barcode"]))
+        moved = len(chosen)
+    return out | {"applied": True, "added": len(new), "moved": moved}

@@ -9,7 +9,7 @@ import { MyAccount, Users } from "./SettingsUsers";
 import { Branches } from "./SettingsBranches";
 import { ChooseBranch } from "@/components/ChooseBranch";
 import { Button } from "@/components/ui/button";
-import { Callout, Card, CardHeader, Code, EmptyState, ErrorState, Field, Input, Loading } from "@/components/ui/primitives";
+import { Badge, Callout, Card, CardHeader, Checkbox, Code, EmptyState, ErrorState, Field, Input, Loading } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/overlays";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ProductName, ProductPicker } from "@/components/products";
@@ -371,6 +371,7 @@ function BarcodeMapping() {
           <Button disabled={!target || !barcode.trim()} onClick={() => link(false)}>Link barcode</Button>
         </div>
       </Card>
+      <BarcodeImport onSaved={refresh} />
       <Card className="overflow-hidden">
         <CardHeader title="Linked barcodes" actions={<Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter" className="h-7.5 w-48" />} />
         {links.isPending ? <Loading /> : links.isError ? <ErrorState error={links.error} onRetry={() => links.refetch()} /> : rows.length === 0 ? (
@@ -398,5 +399,119 @@ function BarcodeMapping() {
         Barcode <Code>{unlink}</Code> will no longer scan. The product and its stock are not affected.
       </ConfirmDialog>
     </>
+  );
+}
+
+// ------------------------------------------------- barcode mapping import
+type BcRow = { row: number; barcode: string; code: string; description?: string; why?: string; current_code?: string; current_description?: string };
+type BcCheck = { new: BcRow[]; same: BcRow[]; moves: BcRow[]; unknown: BcRow[]; problems: BcRow[]; applied: boolean; added?: number; moved?: number };
+
+const SHOW = 50;   // rows listed per group; the rest are counted
+
+function BcList({ title, tone, rows, children, note }: { title: string; tone: "in" | "neutral" | "amber" | "out"; rows: BcRow[]; note?: string; children: (r: BcRow) => React.ReactNode }) {
+  const [open, setOpen] = React.useState(tone === "amber" || tone === "out");
+  if (!rows.length) return null;
+  return (
+    <div className="rounded-md border border-slate-200">
+      <button type="button" className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-[13px] hover:bg-slate-50" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <Badge tone={tone}>{rows.length}</Badge><span className="font-medium">{title}</span>
+        {note && <span className="text-slate-500">· {note}</span>}
+        <span className="ml-auto text-[12px] text-blue-700">{open ? "Hide" : "Show"}</span>
+      </button>
+      {open && (
+        <div className="max-h-72 overflow-auto border-t border-slate-200">
+          <Table>
+            <TBody>{rows.slice(0, SHOW).map((r) => <TR key={`${r.row}-${r.barcode}`}>{children(r)}</TR>)}</TBody>
+          </Table>
+          {rows.length > SHOW && <div className="px-3 py-2 text-[12px] text-slate-500">and {rows.length - SHOW} more</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BarcodeImport({ onSaved }: { onSaved: () => Promise<unknown> }) {
+  const [file, setFile] = React.useState<File | null>(null);
+  const [check, setCheck] = React.useState<BcCheck | null>(null);
+  const [move, setMove] = React.useState<Set<string>>(new Set());
+  const [busy, setBusy] = React.useState(false);
+  const [outcome, setOutcome] = React.useState<Outcome>(null);
+
+  const send = async (apply: boolean) => {
+    if (!file) return;
+    setBusy(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    if (apply) { fd.append("apply", "1"); fd.append("move", JSON.stringify([...move])); }
+    try {
+      const r = await api.upload<BcCheck>("/api/import/barcodes", fd);
+      if (apply) {
+        await onSaved();
+        setOutcome({ tone: "success", title: `Saved ${r.added ?? 0} new link${r.added === 1 ? "" : "s"}${r.moved ? `, moved ${r.moved}` : ""}`,
+          body: <>From {file.name}. {r.same.length > 0 && `${r.same.length} ${r.same.length === 1 ? "was" : "were"} already linked. `}{r.unknown.length + r.problems.length > 0 && `${r.unknown.length + r.problems.length} row${r.unknown.length + r.problems.length === 1 ? " was" : "s were"} skipped.`}</> });
+        setCheck(null); setFile(null); setMove(new Set());
+      } else {
+        setCheck(r); setMove(new Set()); setOutcome(null);
+      }
+    } catch (e) {
+      setOutcome({ tone: "error", title: apply ? "Import failed. Nothing was changed." : "Couldn't read the file", body: e instanceof Error ? e.message : String(e) });
+    } finally { setBusy(false); }
+  };
+
+  const toSave = check ? check.new.length + move.size : 0;
+  const toggle = (b: string) => setMove((m) => { const n = new Set(m); if (n.has(b)) n.delete(b); else n.add(b); return n; });
+  const allMoves = !!check && check.moves.length > 0 && check.moves.every((r) => move.has(r.barcode));
+
+  return (
+    <Card>
+      <CardHeader title="Import barcode links from Excel" description="Link many barcodes at once from a file with Barcode and Product code columns. You check the list before anything is saved." />
+      <div className="flex flex-col gap-4 p-4">
+        <FilePick file={file} onFile={(f) => { setFile(f); setCheck(null); setOutcome(null); }} hint="Product codes and pack barcodes (2P…) scan without a link; list only the exceptions." />
+        {!check && <div><Button disabled={!file || busy} onClick={() => send(false)}>{busy ? "Checking…" : "Check file"}</Button></div>}
+        {check && (
+          <>
+            <div className="flex flex-col gap-2">
+              <BcList title="New links" tone="in" rows={check.new} note="will be saved">
+                {(r) => (<><TD className="w-56 font-mono text-[12.5px]">{r.barcode}</TD><TD className="w-40"><Code>{r.code}</Code></TD><TD>{r.description}</TD></>)}
+              </BcList>
+              <BcList title="Linked to a different product" tone="amber" rows={check.moves} note="tick the ones to move">
+                {(r) => (
+                  <>
+                    <TD className="w-10"><Checkbox checked={move.has(r.barcode)} onCheckedChange={() => toggle(r.barcode)} aria-label={`Move ${r.barcode}`} /></TD>
+                    <TD className="w-56 font-mono text-[12.5px]">{r.barcode}</TD>
+                    <TD>now <Code>{r.current_code}</Code> {r.current_description} → <b><Code>{r.code}</Code> {r.description}</b></TD>
+                  </>
+                )}
+              </BcList>
+              {check.moves.length > 1 && (
+                <label className="flex w-fit cursor-pointer items-center gap-2 pl-1 text-[12.5px] text-slate-600">
+                  <Checkbox checked={allMoves} onCheckedChange={() => setMove(allMoves ? new Set() : new Set(check.moves.map((r) => r.barcode)))} />Tick all {check.moves.length}
+                </label>
+              )}
+              <BcList title="Already linked to that product" tone="neutral" rows={check.same} note="nothing to do">
+                {(r) => (<><TD className="w-56 font-mono text-[12.5px]">{r.barcode}</TD><TD className="w-40"><Code>{r.code}</Code></TD><TD>{r.description}</TD></>)}
+              </BcList>
+              <BcList title="Product code not found" tone="out" rows={check.unknown} note="skipped; products are not created">
+                {(r) => (<><TD className="w-16 text-slate-500">Row {r.row}</TD><TD className="w-56 font-mono text-[12.5px]">{r.barcode}</TD><TD><Code>{r.code}</Code></TD></>)}
+              </BcList>
+              <BcList title="Skipped" tone="out" rows={check.problems}>
+                {(r) => (<><TD className="w-16 text-slate-500">Row {r.row}</TD><TD className="w-56 font-mono text-[12.5px]">{r.barcode || "(empty)"}</TD><TD>{r.why}</TD></>)}
+              </BcList>
+              {check.new.length + check.moves.length + check.same.length + check.unknown.length + check.problems.length === 0 && (
+                <Callout tone="warn" title="No rows found">The file has the right columns but no barcodes under them.</Callout>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button disabled={busy || toSave === 0} onClick={() => send(true)}>
+                {busy ? "Saving…" : toSave === 0 ? "Nothing to save" : `Save ${toSave} link${toSave === 1 ? "" : "s"}`}
+              </Button>
+              <Button variant="outline" disabled={busy} onClick={() => { setCheck(null); setMove(new Set()); }}>Cancel</Button>
+              {check.moves.length > 0 && <span className="text-[12.5px] text-slate-500">{move.size} of {check.moves.length} moves ticked</span>}
+            </div>
+          </>
+        )}
+        {outcome && <Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout>}
+      </div>
+    </Card>
   );
 }
