@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, ChevronRight, Download, FileSpreadsheet, Info, Pencil, Printer, Trash2, Inbox } from "lucide-react";
 import { toast } from "sonner";
@@ -58,6 +58,21 @@ export default function ProductPage() {
   const [open, setOpen] = React.useState<number | null>(null);
   const [del, setDel] = React.useState<Row | null>(null);
   const [editing, setEditing] = React.useState(false);
+  // Admin: a product with no stock entries in any branch can be deleted.
+  const navigate = useNavigate();
+  const used = useQuery({ queryKey: ["products", "with-entries"], queryFn: api.productsWithEntries, enabled: isAdmin });
+  const canDeleteProduct = isAdmin && !!used.data && !used.data.includes(id);
+  const [askDeleteProduct, setAskDeleteProduct] = React.useState(false);
+  const deleteProduct = async () => {
+    try {
+      const r = await api.deleteProducts([id]);
+      if (!r.deleted.length) throw new Error("This product has stock entries, so it was kept.");
+      toast.success(`Deleted product ${r.deleted[0]}`);
+      await refresh();
+      navigate("/inventory");
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    finally { setAskDeleteProduct(false); }
+  };
 
   const p = product.data;
   const L = ledger.data;
@@ -120,7 +135,10 @@ export default function ProductPage() {
                   <StockBadge balance={p.balance} />
                 </div>
               </div>
-              <Button variant="outline" size="sm" className="no-print" onClick={() => setEditing(true)}><Pencil />Edit product details</Button>
+              <div className="no-print flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil />Edit product details</Button>
+                {canDeleteProduct && <Button variant="outline" size="sm" className="text-out hover:bg-out-soft hover:text-out" onClick={() => setAskDeleteProduct(true)}><Trash2 />Delete product</Button>}
+              </div>
             </div>
 
             <Card className="print-plain flex flex-wrap items-center gap-x-7 gap-y-3 px-5 py-4">
@@ -300,6 +318,9 @@ export default function ProductPage() {
           </>
         )}
       </PageBody>
+      <ConfirmDialog open={askDeleteProduct} onOpenChange={setAskDeleteProduct} tone="danger" title="Delete this product?" confirmLabel="Delete product" onConfirm={deleteProduct}>
+        <b>{p?.code}</b> {p?.description} has no stock entries. It will be removed from the product list, with any barcodes linked to it. This can't be undone.
+      </ConfirmDialog>
       <ConfirmDialog
         open={!!del}
         onOpenChange={(v) => !v && setDel(null)}

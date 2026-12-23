@@ -1,15 +1,16 @@
 import * as React from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, ClipboardCheck, Download, History as HistoryIcon, Printer, Search } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, ClipboardCheck, Download, Trash2, History as HistoryIcon, Printer, Search } from "lucide-react";
 import { toast } from "sonner";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Card, Code, EmptyState, ErrorState, Field, Input, Loading, Segmented } from "@/components/ui/primitives";
+import { Card, Checkbox, Code, EmptyState, ErrorState, Field, Input, Loading, Segmented } from "@/components/ui/primitives";
+import { ConfirmDialog } from "@/components/ui/overlays";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ProductName, ReasonText } from "@/components/products";
 import { api, type History } from "@/lib/api";
-import { useConfig } from "@/lib/queries";
+import { useConfig, useRefreshStock } from "@/lib/queries";
 import { useAuth } from "@/components/AuthGate";
 import { cn, fmtDate, fmtNum } from "@/lib/utils";
 
@@ -18,7 +19,8 @@ const PAGE = 50;
 /** Every stock movement across all products. Read-only. */
 export default function HistoryPage() {
   const config = useConfig();
-  const { branch } = useAuth();
+  const { branch, isAdmin } = useAuth();
+  const refresh = useRefreshStock();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const from = params.get("from") ?? "";
@@ -43,6 +45,49 @@ export default function HistoryPage() {
   const total = history.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const filtered = !!(from || to || type || q);
+
+  // Admin: tick entries (or every entry matching the filters) and delete them together.
+  const [picked, setPicked] = React.useState<Map<number, { code?: string; type: string; qty: number }>>(new Map());
+  const [askDelete, setAskDelete] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+  const [selectingAll, setSelectingAll] = React.useState(false);
+  React.useEffect(() => { setPicked(new Map()); }, [from, to, type, q, branch]);
+  const toggle = (m: History["rows"][number]) => setPicked((s) => {
+    const n = new Map(s);
+    if (n.has(m.id)) n.delete(m.id); else n.set(m.id, { code: m.code, type: m.type, qty: m.qty });
+    return n;
+  });
+  const pageRows = history.data?.rows ?? [];
+  const pageAll = pageRows.length > 0 && pageRows.every((m) => picked.has(m.id));
+  const togglePage = () => setPicked((s) => {
+    const n = new Map(s);
+    for (const m of pageRows) { if (pageAll) n.delete(m.id); else n.set(m.id, { code: m.code, type: m.type, qty: m.qty }); }
+    return n;
+  });
+  const pickAllMatching = async () => {
+    setSelectingAll(true);
+    try {
+      const n = new Map<number, { code?: string; type: string; qty: number }>();
+      for (let offset = 0; ; offset += 5000) {
+        const r = await api.history({ from, to, type, q, limit: 5000, offset });
+        for (const m of r.rows) n.set(m.id, { code: m.code, type: m.type, qty: m.qty });
+        if (n.size >= r.total || !r.rows.length) break;
+      }
+      setPicked(n);
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    finally { setSelectingAll(false); }
+  };
+  const pickedCodes = [...new Set([...picked.values()].map((v) => v.code ?? ""))].sort();
+  const doDelete = async () => {
+    setDeleting(true);
+    try {
+      const r = await api.deleteMovements([...picked.keys()]);
+      toast.success(`Deleted ${r.deleted} entr${r.deleted === 1 ? "y" : "ies"} of ${r.products} product${r.products === 1 ? "" : "s"}`);
+      setPicked(new Map());
+      await refresh();
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e), { duration: 10000 }); }
+    finally { setDeleting(false); setAskDelete(false); }
+  };
 
   // Print every matching movement (not only this page of 50), oldest first.
   const [printRows, setPrintRows] = React.useState<History["rows"] | null>(null);
@@ -113,6 +158,16 @@ export default function HistoryPage() {
         {total > 0 && !badRange && (
           <p className="-mt-1 text-[12px] text-slate-500">Print and Excel include all {fmtNum(total)} movement{total === 1 ? "" : "s"} matching these filters, oldest first.</p>
         )}
+        {isAdmin && picked.size > 0 && (
+          <div className="flex flex-wrap items-center gap-3 rounded-md border border-out-line bg-out-soft px-3 py-2 text-[13px]">
+            <b>{fmtNum(picked.size)} entr{picked.size === 1 ? "y" : "ies"} ticked</b>
+            {picked.size < total && (
+              <Button variant="link" disabled={selectingAll} onClick={pickAllMatching}>{selectingAll ? "Selecting…" : `Tick all ${fmtNum(total)} matching these filters`}</Button>
+            )}
+            <Button variant="link" className="text-slate-600" onClick={() => setPicked(new Map())}>Untick all</Button>
+            <Button variant="danger" size="sm" className="ml-auto" onClick={() => setAskDelete(true)}><Trash2 />Delete {fmtNum(picked.size)} entr{picked.size === 1 ? "y" : "ies"}</Button>
+          </div>
+        )}
 
         <Card className="overflow-hidden">
           {badRange ? (
@@ -128,6 +183,9 @@ export default function HistoryPage() {
               <Table wrapperClassName={cn("max-h-[calc(100vh-215px)]", history.isFetching && "opacity-70")}>
                 <THead>
                   <tr>
+                    {isAdmin && (
+                      <TH className="w-10"><Checkbox checked={pageAll} onCheckedChange={togglePage} aria-label="Tick every entry on this page" /></TH>
+                    )}
                     <TH className="w-28">Date</TH>
                     <TH>Product</TH>
                     {!branch && <TH className="w-28">Branch</TH>}
@@ -141,7 +199,12 @@ export default function HistoryPage() {
                   {history.data!.rows.map((m) => {
                     const out = m.type === "OUT";
                     return (
-                      <TR key={m.id} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/inventory/${m.product_id}`)}>
+                      <TR key={m.id} className={cn("cursor-pointer hover:bg-slate-50", picked.has(m.id) && "bg-out-soft/60")} onClick={() => navigate(`/inventory/${m.product_id}`)}>
+                        {isAdmin && (
+                          <TD onClick={(e) => e.stopPropagation()}>
+                            <Checkbox checked={picked.has(m.id)} onCheckedChange={() => toggle(m)} aria-label={`Tick entry ${m.code} ${fmtDate(m.date)}`} />
+                          </TD>
+                        )}
                         <TD className="whitespace-nowrap tabular text-slate-600">{fmtDate(m.date)}</TD>
                         <TD>
                           <ProductName p={m} className="font-medium" />
@@ -180,6 +243,12 @@ export default function HistoryPage() {
           )}
         </Card>
       </PageBody>
+      <ConfirmDialog open={askDelete} onOpenChange={setAskDelete} tone="danger" title={`Delete ${fmtNum(picked.size)} entr${picked.size === 1 ? "y" : "ies"}?`}
+        confirmLabel={`Delete ${fmtNum(picked.size)}`} onConfirm={doDelete} busy={deleting}>
+        <p>These stock entries will be removed for good, and stock balances will change to match. This can't be undone.</p>
+        <p className="mt-2">Products: <b>{pickedCodes.slice(0, 15).join(", ")}{pickedCodes.length > 15 && ` and ${pickedCodes.length - 15} more`}</b></p>
+        <p className="mt-2 text-slate-600">If deleting a stock in would leave stock below zero (because it was later sold), nothing is deleted.</p>
+      </ConfirmDialog>
     </>
   );
 }

@@ -185,6 +185,18 @@ def create_app(db_path=None):
                 db.link_barcode(c, b["barcode"], p["id"])
         return jsonify(product_json(p)), 201
 
+    @app.get("/api/products/with-entries")
+    def products_with_entries():
+        return jsonify(sorted(db.products_with_entries(conn())))
+
+    @app.post("/api/products/delete")
+    def delete_products():
+        """Admin: delete products that have no stock entries; others are skipped."""
+        c = conn()
+        with db.tx(c):
+            res = db.delete_products(c, body().get("ids") or [])
+        return jsonify(res)
+
     @app.patch("/api/products/<int:pid>")
     def edit_product(pid):
         b = body()
@@ -350,6 +362,18 @@ def create_app(db_path=None):
         except db.StockError as e:
             return jsonify(error=str(e)), 409
         return jsonify(ok=True)
+
+    @app.post("/api/movements/delete")
+    def delete_movements_bulk():
+        """Admin: delete the ticked entries together, or none of them."""
+        ids = body().get("ids") or []
+        c = conn()
+        try:
+            with db.tx(c):
+                res = db.delete_movements(c, ids, branch())
+        except db.StockError as e:
+            return jsonify(error=str(e)), 409
+        return jsonify(res)
 
     @app.post("/api/opening")
     def opening():

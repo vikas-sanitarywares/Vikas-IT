@@ -80,7 +80,7 @@ ADMIN_ONLY = [
     ("DELETE", "/api/barcodes/"), ("GET", "/api/users"), ("POST", "/api/users"),
     ("PATCH", "/api/users/"), ("GET", "/api/auth/all-sessions"),
     ("GET", "/api/branches"), ("POST", "/api/branches"), ("PATCH", "/api/branches/"),
-    ("DELETE", "/api/branches/"),
+    ("DELETE", "/api/branches/"), ("POST", "/api/movements/delete"), ("POST", "/api/products/delete"),
 ]
 DUMMY_HASH = generate_password_hash("not-a-real-password")
 PUBLIC = {"/api/auth/status", "/api/auth/login", "/api/auth/setup"}

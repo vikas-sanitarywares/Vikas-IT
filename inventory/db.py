@@ -565,6 +565,60 @@ def delete_movement(conn, movement_id):
     return row
 
 
+def delete_movements(conn, ids, branch=None):
+    """Delete many entries at once (admin). Same rule as deleting one: refused
+    if it would take any product's ledger further below zero, e.g. removing
+    stock that was later sold. All or nothing (run inside a transaction).
+    With `branch`, every entry must belong to that branch."""
+    ids = sorted({int(i) for i in ids})
+    if not ids:
+        raise StockError("Tick at least one entry")
+    rows = []
+    for i in range(0, len(ids), BATCH):
+        chunk = ids[i:i + BATCH]
+        rows += conn.execute(f"SELECT * FROM movements WHERE id IN ({', '.join('?' * len(chunk))})", chunk).fetchall()
+    if len(rows) != len(ids):
+        raise StockError("Some entries were not found (already deleted?). Refresh and try again.")
+    if branch and any(branch_of(r).lower() != branch.lower() for r in rows):
+        raise StockError("Some entries belong to another branch")
+    pairs = {(r["product_id"], branch_of(r)) for r in rows}
+    before = {k: lowest_running(conn, k[0], k[1]) for k in pairs}
+    for i in range(0, len(ids), BATCH):
+        chunk = ids[i:i + BATCH]
+        conn.execute(f"DELETE FROM movements WHERE id IN ({', '.join('?' * len(chunk))})", chunk)
+    bad = [k for k in pairs if lowest_running(conn, k[0], k[1]) < before[k]]
+    if bad:
+        codes = sorted(get_product(conn, pid)["code"] for pid, _ in bad)
+        raise StockError("Nothing was deleted: removing these entries would leave stock below zero for "
+                         + ", ".join(codes[:10]) + (" …" if len(codes) > 10 else "")
+                         + " (stock that was later sold). Tick the stock out entries too, or untick those stock in entries.")
+    return {"deleted": len(rows), "products": len({k[0] for k in pairs})}
+
+
+def products_with_entries(conn):
+    """Ids of products that have any stock entry, in any branch."""
+    return {r[0] for r in conn.execute("SELECT DISTINCT product_id FROM movements").fetchall()}
+
+
+def delete_products(conn, ids):
+    """Delete products that have no stock entries in any branch (admin).
+    Products that have entries are skipped and listed: their history is kept."""
+    ids = sorted({int(i) for i in ids})
+    if not ids:
+        raise ValueError("Tick at least one product")
+    used = products_with_entries(conn)
+    deleted, skipped = [], []
+    for pid in ids:
+        p = get_product(conn, pid)
+        if p is None:
+            continue
+        (skipped if pid in used else deleted).append(p["code"])
+        if pid not in used:
+            conn.execute("DELETE FROM barcodes WHERE product_id = ?", (pid,))
+            conn.execute("DELETE FROM products WHERE id = ?", (pid,))
+    return {"deleted": deleted, "skipped": skipped}
+
+
 def recent_movements(conn, limit=30, type_=None, branch=None):
     bw, args = where_branch(branch)
     sql = f"""SELECT m.*, p.code, p.description FROM movements m

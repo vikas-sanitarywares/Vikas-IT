@@ -1,14 +1,17 @@
 import * as React from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, PackageSearch, Pencil, Plus, Search } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, PackageSearch, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Badge, Card, Code, EmptyState, ErrorState, Input, Loading } from "@/components/ui/primitives";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger, Select } from "@/components/ui/overlays";
+import { Badge, Card, Checkbox, Code, EmptyState, ErrorState, Input, Loading } from "@/components/ui/primitives";
+import { ConfirmDialog, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger, Select } from "@/components/ui/overlays";
 import { TD, TH } from "@/components/ui/table";
 import { ProductFormDialog, StockBadge } from "@/components/products";
 import { api, type Product } from "@/lib/api";
-import { useProducts } from "@/lib/queries";
+import { useProducts, useRefreshStock } from "@/lib/queries";
+import { useAuth } from "@/components/AuthGate";
 import { cn, fmtNum } from "@/lib/utils";
 
 type ColId = "description" | "code" | "brand" | "opening" | "stock_in" | "stock_out" | "balance" | "status";
@@ -55,6 +58,26 @@ export default function Inventory() {
   const [pageSize, setPageSize] = React.useState(25);
   const [editing, setEditing] = React.useState<Product | null>(null);
   const [adding, setAdding] = React.useState(false);
+
+  // Admin: delete products that have no stock entries (a wrong code added by mistake).
+  const { isAdmin } = useAuth();
+  const refresh = useRefreshStock();
+  const used = useQuery({ queryKey: ["products", "with-entries"], queryFn: api.productsWithEntries, enabled: isAdmin });
+  const usedSet = React.useMemo(() => new Set(used.data ?? []), [used.data]);
+  const [picked, setPicked] = React.useState<Map<number, string>>(new Map());
+  const [askDelete, setAskDelete] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+  const togglePick = (p: Product) => setPicked((s) => { const n = new Map(s); if (n.has(p.id)) n.delete(p.id); else n.set(p.id, p.code); return n; });
+  const doDelete = async () => {
+    setDeleting(true);
+    try {
+      const r = await api.deleteProducts([...picked.keys()]);
+      toast.success(`Deleted ${r.deleted.length} product${r.deleted.length === 1 ? "" : "s"}${r.skipped.length ? `; kept ${r.skipped.length} that have stock entries` : ""}`);
+      setPicked(new Map());
+      await refresh();
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    finally { setDeleting(false); setAskDelete(false); }
+  };
 
   const all = React.useMemo(() => products.data ?? [], [products.data]);
   const brands = React.useMemo(() => [...new Set(all.map((p) => p.brand))].sort(), [all]);
@@ -158,6 +181,14 @@ export default function Inventory() {
           </DropdownMenu>
         </div>
 
+        {isAdmin && picked.size > 0 && (
+          <div className="flex flex-wrap items-center gap-3 rounded-md border border-out-line bg-out-soft px-3 py-2 text-[13px]">
+            <b>{picked.size} product{picked.size === 1 ? "" : "s"} ticked</b>
+            <span className="text-slate-600">{[...picked.values()].slice(0, 8).join(", ")}{picked.size > 8 && " …"}</span>
+            <Button variant="link" className="text-slate-600" onClick={() => setPicked(new Map())}>Untick all</Button>
+            <Button variant="danger" size="sm" className="ml-auto" onClick={() => setAskDelete(true)}><Trash2 />Delete {picked.size} product{picked.size === 1 ? "" : "s"}</Button>
+          </div>
+        )}
         <Card className="flex min-h-0 flex-col overflow-hidden">
           {products.isPending ? (
             <Loading label="Loading products…" />
@@ -172,6 +203,7 @@ export default function Inventory() {
               <table className="w-full border-separate border-spacing-0 text-[13px]">
                 <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10">
                   <tr>
+                    {isAdmin && <TH className="w-10"><span className="sr-only">Tick to delete</span></TH>}
                     {cols.map((c) => {
                       const on = sort.id === c.id;
                       return (
@@ -194,7 +226,16 @@ export default function Inventory() {
                 </thead>
                 <tbody className="[&>tr:last-child>td]:border-b-0">
                   {pageRows.map((p) => (
-                    <tr key={p.id} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/inventory/${p.id}`)}>
+                    <tr key={p.id} className={cn("cursor-pointer hover:bg-slate-50", picked.has(p.id) && "bg-out-soft/60")} onClick={() => navigate(`/inventory/${p.id}`)}>
+                      {isAdmin && (
+                        <TD onClick={(e) => e.stopPropagation()}>
+                          {usedSet.has(p.id) ? (
+                            <span title="Has stock entries, so it can't be deleted (its history is kept)"><Checkbox disabled aria-label={`${p.code} has stock entries and can't be deleted`} /></span>
+                          ) : (
+                            <Checkbox checked={picked.has(p.id)} onCheckedChange={() => togglePick(p)} aria-label={`Tick ${p.code} to delete`} />
+                          )}
+                        </TD>
+                      )}
                       {cols.map((c) => <TD key={c.id} align={c.right ? "right" : "left"}>{cell(p, c.id)}</TD>)}
                       <TD align="right">
                         <Button variant="ghost" size="icon-sm" aria-label={`Edit details of ${p.code}`} title="Edit product details"
@@ -225,6 +266,11 @@ export default function Inventory() {
           )}
         </Card>
       </PageBody>
+      <ConfirmDialog open={askDelete} onOpenChange={setAskDelete} tone="danger" title={`Delete ${picked.size} product${picked.size === 1 ? "" : "s"}?`}
+        confirmLabel="Delete" onConfirm={doDelete} busy={deleting}>
+        <p><b>{[...picked.values()].slice(0, 20).join(", ")}{picked.size > 20 && ` and ${picked.size - 20} more`}</b> will be removed from the product list, with any barcodes linked to them. This can't be undone.</p>
+        <p className="mt-2 text-slate-600">Only products with no stock entries can be deleted; any that have entries are kept.</p>
+      </ConfirmDialog>
       <ProductFormDialog open={!!editing} onOpenChange={(v) => !v && setEditing(null)} product={editing} />
       <ProductFormDialog open={adding} onOpenChange={setAdding} onSaved={(p) => navigate(`/inventory/${p.id}`)} />
     </>

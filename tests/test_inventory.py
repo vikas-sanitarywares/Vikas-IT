@@ -519,3 +519,39 @@ def test_stock_count_sets_balance_without_changing_earlier_entries(client):
     ws = openpyxl.load_workbook(io.BytesIO(client.get("/api/movements.xlsx?type=COUNT").data)).active
     rows = [r for r in ws.iter_rows(min_row=6, values_only=True)]
     assert rows[0][7] == "Stock count" and rows[0][10] == "Counted 20, register showed -10 · monthly"
+
+
+def test_bulk_delete_entries_all_or_nothing(client):
+    for code in ("A1", "B2"):
+        client.post("/api/products", json={"code": code, "description": code})
+    ids = {p["code"]: p["id"] for p in client.get("/api/products?limit=50").json}
+    def move(t, code, qty):
+        r = client.post("/api/movements", json={"type": t, "date": "2026-12-01", "reason": "Other", "remarks": "x",
+                                                "items": [{"product_id": ids[code], "qty": qty}]})
+        return r.json["ids"][0]
+    a_in, a_out, b_in = move("IN", "A1", 5), move("OUT", "A1", 3), move("IN", "B2", 4)
+    bal = lambda c: client.get(f"/api/products/{ids[c]}").json["balance"]
+    # A1's stock in was partly sold: deleting it alone (even with B2's) is refused, nothing deleted.
+    r = client.post("/api/movements/delete", json={"ids": [a_in, b_in]})
+    assert r.status_code == 409 and "A1" in r.json["error"]
+    assert (bal("A1"), bal("B2")) == (2, 4)
+    # With the stock out ticked too, all three go.
+    r = client.post("/api/movements/delete", json={"ids": [a_in, a_out, b_in]})
+    assert r.status_code == 200 and r.json == {"deleted": 3, "products": 2}
+    assert (bal("A1"), bal("B2")) == (0, 0)
+    assert client.post("/api/movements/delete", json={"ids": [a_in]}).status_code == 409   # already gone
+    assert client.post("/api/movements/delete", json={"ids": []}).status_code == 409
+
+
+def test_delete_products_only_without_entries(client):
+    for code in ("A1", "B2", "C3"):
+        client.post("/api/products", json={"code": code, "description": code})
+    ids = {p["code"]: p["id"] for p in client.get("/api/products?limit=50").json}
+    client.post("/api/barcodes", json={"barcode": "BOX-C3", "product_id": ids["C3"]})
+    client.post("/api/movements", json={"type": "IN", "date": "2026-12-01", "reason": "Other", "remarks": "x",
+                                        "items": [{"product_id": ids["A1"], "qty": 1}]})
+    assert client.get("/api/products/with-entries").json == [ids["A1"]]
+    r = client.post("/api/products/delete", json={"ids": [ids["A1"], ids["B2"], ids["C3"]]})
+    assert r.json == {"deleted": ["B2", "C3"], "skipped": ["A1"]}
+    assert [p["code"] for p in client.get("/api/products?limit=50").json] == ["A1"]
+    assert client.get("/api/barcodes").json == []

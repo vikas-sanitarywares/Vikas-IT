@@ -242,6 +242,9 @@ export const api = {
   }) => request<{ saved: number; ids: number[] }>("/api/movements", json("POST", body)),
   waiting: () => request<Waiting[]>("/api/waiting"),
   deleteMovement: (id: number) => request<{ ok: true }>(`/api/movements/${id}`, { method: "DELETE" }),
+  deleteMovements: (ids: number[]) => request<{ deleted: number; products: number }>("/api/movements/delete", json("POST", { ids })),
+  productsWithEntries: () => request<number[]>("/api/products/with-entries"),
+  deleteProducts: (ids: number[]) => request<{ deleted: string[]; skipped: string[] }>("/api/products/delete", json("POST", { ids })),
   ledger: (productId: number, from = "", to = "", type = "") =>
     request<Ledger>(`/api/ledger?${qs({ product_id: productId, from, to, type })}`),
   ledgerExcelUrl: (productId: number, from = "", to = "", type = "") =>
