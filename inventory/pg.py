@@ -73,10 +73,18 @@ CREATE TABLE IF NOT EXISTS sessions (
     ip         TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS branches (
+    id         BIGSERIAL PRIMARY KEY,
+    name       TEXT NOT NULL,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_branches_name ON branches (lower(name));
 """
 
 # Tables with an id column, so an INSERT can report the new row's id.
-ID_TABLES = {"products", "movements", "users", "sessions"}
+ID_TABLES = {"products", "movements", "users", "sessions", "branches"}
 _INSERT = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.IGNORECASE)
 
 

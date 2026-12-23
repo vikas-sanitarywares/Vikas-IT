@@ -166,3 +166,52 @@ def test_ledger_import_goes_to_the_chosen_branch(admin):
     assert r.status_code == 200 and r.json["branch"] == "Ernakulam" and r.json["balance"] == 3
     assert balance(admin, **{"X-Branch": "Ernakulam"}) == 3
     assert balance(admin, **{"X-Branch": "Kakkanad"}) == 0
+
+
+def test_admin_adds_renames_and_removes_branches(app, admin):
+    r = admin.get("/api/branches").json
+    assert [(b["name"], b["is_default"]) for b in r] == [("Kakkanad", True), ("Ernakulam", False)]
+    # Add a third branch: it works like the others straight away.
+    assert admin.post("/api/branches", json={"name": "  Aluva  "}).status_code == 201
+    assert admin.get("/api/config").json["branches"] == ["Kakkanad", "Ernakulam", "Aluva"]
+    assert admin.post("/api/branches", json={"name": "aluva"}).status_code == 400   # already there
+    assert admin.post("/api/branches", json={"name": ""}).status_code == 400
+    a = staff(app, admin, "anu", "Aluva")
+    assert move(a, "IN", 4).status_code == 201
+    assert balance(admin, **{"X-Branch": "Aluva"}) == 4
+    # Rename: its entries and staff follow the new name; nothing else changes.
+    bid = [b["id"] for b in admin.get("/api/branches").json if b["name"] == "Aluva"][0]
+    r = admin.patch(f"/api/branches/{bid}", json={"name": "Aluva Showroom"})
+    assert r.status_code == 200 and r.json["relabelled"] == 1
+    assert balance(admin, **{"X-Branch": "Aluva Showroom"}) == 4
+    assert a.get("/api/auth/status").json["user"]["branch"] == "Aluva Showroom"
+    assert balance(a) == 4
+    row = admin.get("/api/movements", headers={"X-Branch": "Aluva Showroom"}).json["rows"][0]
+    assert (row["qty"], row["date"], row["party"]) == (4, "2026-12-16", "Test party")
+    # A branch with entries or staff can't be removed; an empty one can.
+    r = admin.delete(f"/api/branches/{bid}")
+    assert r.status_code == 400 and "1 stock entries" in r.json["error"]
+    assert admin.post("/api/branches", json={"name": "Temp"}).status_code == 201
+    tid = [b["id"] for b in admin.get("/api/branches").json if b["name"] == "Temp"][0]
+    assert admin.delete(f"/api/branches/{tid}").status_code == 200
+    assert "Temp" not in admin.get("/api/config").json["branches"]
+    default = admin.get("/api/branches").json[0]["id"]
+    assert admin.delete(f"/api/branches/{default}").status_code == 400
+
+
+def test_renaming_the_default_branch_keeps_unlabelled_entries(admin, tmp_path):
+    db = sqlite3.connect(str(tmp_path / "t.db"))
+    db.execute("INSERT INTO movements (product_id, date, type, qty, branch) VALUES (1,'2026-04-01','OPENING',9,'')")
+    db.commit()
+    kid = admin.get("/api/branches").json[0]["id"]
+    assert admin.patch(f"/api/branches/{kid}", json={"name": "Kakkanad Main"}).status_code == 200
+    assert balance(admin, **{"X-Branch": "Kakkanad Main"}) == 9
+    assert db.execute("SELECT branch FROM movements").fetchone()[0] == ""   # the old row is untouched
+
+
+def test_only_admins_manage_branches(app, admin):
+    k = staff(app, admin, "kavya", "Kakkanad")
+    assert k.get("/api/branches").status_code == 403
+    assert k.post("/api/branches", json={"name": "X"}).status_code == 403
+    assert k.patch("/api/branches/1", json={"name": "X"}).status_code == 403
+    assert k.delete("/api/branches/2").status_code == 403

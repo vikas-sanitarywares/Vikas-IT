@@ -145,6 +145,16 @@ export interface UserRow {
   created_at: string;
 }
 
+export interface BranchRow {
+  id: number;
+  name: string;
+  /** Entries saved without a branch belong to this one. */
+  is_default: boolean;
+  entries: number;
+  staff: number;
+  created_at: string;
+}
+
 /** Fired when the server says the session has ended; the sign-in screen listens for it. */
 export const SIGNED_OUT_EVENT = "stock-register:signed-out";
 
@@ -258,6 +268,11 @@ export const api = {
   allSessions: () => request<SessionRow[]>("/api/auth/all-sessions"),
   endSession: (id: number) => request<{ ok: true }>(`/api/auth/sessions/${id}`, { method: "DELETE" }),
   endOtherSessions: () => request<{ ok: true }>("/api/auth/sessions/end-others", { method: "POST" }),
+  branchList: () => request<BranchRow[]>("/api/branches"),
+  addBranch: (name: string) => request<{ name: string }>("/api/branches", json("POST", { name })),
+  renameBranch: (id: number, name: string) =>
+    request<{ old: string; name: string; relabelled: number }>(`/api/branches/${id}`, json("PATCH", { name })),
+  deleteBranch: (id: number) => request<{ removed: string }>(`/api/branches/${id}`, { method: "DELETE" }),
   users: () => request<UserRow[]>("/api/users"),
   addUser: (body: { username: string; name: string; password: string; role: Role; branch: string }) =>
     request<{ ok: true }>("/api/users", json("POST", body)),

@@ -39,7 +39,16 @@ def create_app(db_path=None):
     # The sign-in tables are new and separate; create them if missing.
     c0 = db.migrate(app.config["DB_PATH"])
     auth.migrate(c0)
+    db.seed_branches(c0)
     c0.close()
+
+    @app.before_request
+    def _branches():
+        # The branch list can change (Settings → Branches), also on another
+        # server instance: read it fresh for every API request.
+        if request.path.startswith("/api/"):
+            db.load_branches(conn())
+
     auth.register(app, conn, SHOP_NAME, SHOP_PLACE)
 
     @app.teardown_appcontext
@@ -272,6 +281,32 @@ def create_app(db_path=None):
         except db.StockError as e:
             return jsonify(error=str(e)), 409
         return jsonify(product_json(db.get_product(c, pid)))
+
+    # ---------------------------------------------------------- branches
+    @app.get("/api/branches")
+    def branches():
+        return jsonify(db.list_branches(conn()))
+
+    @app.post("/api/branches")
+    def add_branch():
+        c = conn()
+        with db.tx(c):
+            name = db.add_branch(c, body().get("name"))
+        return jsonify(name=name), 201
+
+    @app.patch("/api/branches/<int:bid>")
+    def rename_branch(bid):
+        c = conn()
+        with db.tx(c):
+            old, new, n = db.rename_branch(c, bid, body().get("name"))
+        return jsonify(old=old, name=new, relabelled=n)
+
+    @app.delete("/api/branches/<int:bid>")
+    def delete_branch(bid):
+        c = conn()
+        with db.tx(c):
+            name = db.delete_branch(c, bid)
+        return jsonify(removed=name)
 
     @app.get("/api/parties")
     def parties():

@@ -52,6 +52,15 @@ CREATE TABLE IF NOT EXISTS movements (
 );
 CREATE INDEX IF NOT EXISTS ix_mov_product_date ON movements(product_id, date, id);
 CREATE INDEX IF NOT EXISTS ix_mov_date ON movements(date);
+
+-- The shop's branches (a new table; admins add and rename them in Settings).
+-- The default branch is where entries saved without a branch belong.
+CREATE TABLE IF NOT EXISTS branches (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
 """
 
 # Same-day order: opening, then receipts, then issues, so a day that both
@@ -64,10 +73,104 @@ EARLY_NOTE = "Sold before stock was entered"
 SIGNED = "CASE m.type WHEN 'OUT' THEN -m.qty ELSE m.qty END"
 
 # Branches. Stock is kept per branch, using the existing movements.branch
-# column. Older entries saved without a branch belong to the first branch;
+# column. Older entries saved without a branch belong to the default branch;
 # they are read that way, never rewritten.
+# The list lives in the branches table; these two are refreshed from it at the
+# start of every request (load_branches). The settings below only fill the
+# table the very first time.
 DEFAULT_BRANCH = os.environ.get("DEFAULT_BRANCH", "Kakkanad")
 BRANCHES = [b.strip() for b in os.environ.get("BRANCHES", f"{DEFAULT_BRANCH},Ernakulam").split(",") if b.strip()]
+_SEED = (DEFAULT_BRANCH, list(BRANCHES))
+MAX_BRANCH_NAME = 40
+
+
+def seed_branches(conn):
+    """Fill the branches table the first time (default branch first)."""
+    if conn.execute("SELECT COUNT(*) FROM branches").fetchone()[0]:
+        return
+    default, names = _SEED
+    with tx(conn):
+        for name in [default] + [n for n in names if n.lower() != default.lower()]:
+            conn.execute("INSERT INTO branches (name, is_default) VALUES (?, ?)",
+                         (name, 1 if name == default else 0))
+
+
+def load_branches(conn):
+    global DEFAULT_BRANCH, BRANCHES
+    rows = conn.execute("SELECT name, is_default FROM branches ORDER BY is_default DESC, id").fetchall()
+    if rows:
+        BRANCHES = [r["name"] for r in rows]
+        DEFAULT_BRANCH = rows[0]["name"]
+
+
+def _branch_counts(conn, name, is_default):
+    if is_default:
+        entries = conn.execute("SELECT COUNT(*) FROM movements WHERE branch = '' OR lower(branch) = lower(?)",
+                               (name,)).fetchone()[0]
+    else:
+        entries = conn.execute("SELECT COUNT(*) FROM movements WHERE lower(branch) = lower(?)", (name,)).fetchone()[0]
+    staff = conn.execute("SELECT COUNT(*) FROM users WHERE role = 'staff' AND lower(branch) = lower(?)",
+                         (name,)).fetchone()[0]
+    return entries, staff
+
+
+def list_branches(conn):
+    out = []
+    for r in conn.execute("SELECT * FROM branches ORDER BY is_default DESC, id").fetchall():
+        entries, staff = _branch_counts(conn, r["name"], r["is_default"])
+        out.append({"id": r["id"], "name": r["name"], "is_default": bool(r["is_default"]),
+                    "entries": entries, "staff": staff, "created_at": r["created_at"]})
+    return out
+
+
+def _clean_branch_name(conn, name, except_id=None):
+    name = " ".join(str(name or "").split())
+    if not name:
+        raise ValueError("Enter the branch name")
+    if len(name) > MAX_BRANCH_NAME:
+        raise ValueError(f"Keep the branch name under {MAX_BRANCH_NAME} characters")
+    if name.lower() in ("all branches", "all"):
+        raise ValueError("Choose another name")
+    clash = conn.execute("SELECT id FROM branches WHERE lower(name) = lower(?)", (name,)).fetchone()
+    if clash and clash["id"] != except_id:
+        raise ValueError(f"There is already a branch called {name}")
+    return name
+
+
+def add_branch(conn, name):
+    name = _clean_branch_name(conn, name)
+    conn.execute("INSERT INTO branches (name, is_default) VALUES (?, 0)", (name,))
+    return name
+
+
+def rename_branch(conn, branch_id, name):
+    """Rename a branch. Its entries and staff accounts are relabelled with the
+    new name (only the branch label changes; quantities, dates and everything
+    else stay as they are). Returns (old name, new name, entries relabelled)."""
+    row = conn.execute("SELECT * FROM branches WHERE id = ?", (branch_id,)).fetchone()
+    if row is None:
+        raise ValueError("Branch not found")
+    old = row["name"]
+    name = _clean_branch_name(conn, name, except_id=branch_id)
+    conn.execute("UPDATE branches SET name = ? WHERE id = ?", (name, branch_id))
+    n = conn.execute("UPDATE movements SET branch = ? WHERE lower(branch) = lower(?)", (name, old)).rowcount
+    conn.execute("UPDATE users SET branch = ? WHERE lower(branch) = lower(?)", (name, old))
+    return old, name, n
+
+
+def delete_branch(conn, branch_id):
+    """Only a branch with no entries and no staff can be removed."""
+    row = conn.execute("SELECT * FROM branches WHERE id = ?", (branch_id,)).fetchone()
+    if row is None:
+        raise ValueError("Branch not found")
+    if row["is_default"]:
+        raise ValueError("The default branch can't be removed")
+    entries, staff = _branch_counts(conn, row["name"], False)
+    if entries or staff:
+        raise ValueError(f"{row['name']} has {entries} stock entries and {staff} staff accounts. "
+                         "Only a branch with none of either can be removed.")
+    conn.execute("DELETE FROM branches WHERE id = ?", (branch_id,))
+    return row["name"]
 
 
 def where_branch(branch, alias="m."):

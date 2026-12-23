@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthGate";
 import { MyAccount, Users } from "./SettingsUsers";
+import { Branches } from "./SettingsBranches";
 import { ChooseBranch } from "@/components/ChooseBranch";
 import { Button } from "@/components/ui/button";
 import { Callout, Card, CardHeader, Code, EmptyState, ErrorState, Field, Input, Loading } from "@/components/ui/primitives";
@@ -24,6 +25,7 @@ const SECTIONS = [
   { id: "ledger-import", label: "Historical ledger import", icon: History, el: LedgerImport, admin: true, branch: true },
   { id: "barcodes", label: "Barcode mapping", icon: Barcode, el: BarcodeMapping, admin: true },
   { id: "users", label: "Users", icon: UsersIcon, el: Users, admin: true },
+  { id: "branches", label: "Branches", icon: MapPin, el: Branches, admin: true },
   { id: "account", label: "My account", icon: KeyRound, el: MyAccount, admin: false },
 ];
 
