@@ -232,7 +232,7 @@ export default function ProductPage() {
                         const before = out ? r.balance + r.qty : r.balance - r.qty;   // stock just before this entry
                         return (
                           <React.Fragment key={r.id}>
-                            <TR className={cn("cursor-pointer hover:bg-slate-50", isOpen && "bg-slate-50")} onClick={() => setOpen(isOpen ? null : r.id)} aria-expanded={isOpen}>
+                            <TR className={cn("cursor-pointer hover:bg-slate-50", r.counted !== undefined && "bg-amber-50/50", isOpen && "bg-slate-50")} onClick={() => setOpen(isOpen ? null : r.id)} aria-expanded={isOpen}>
                               {detailed ? <TD align="right" className="text-slate-500">{sno}</TD> : (
                                 <TD className="no-print text-slate-400">{isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}</TD>
                               )}
@@ -241,14 +241,15 @@ export default function ProductPage() {
                                 <>
                                   <TD>{r.voucher_no}</TD>
                                   <TD>{r.branch}</TD>
-                                  <TD>{r.type === "OPENING" ? "Opening stock" : r.party}{r.early && <span className="ml-1.5"><EarlyBadge /></span>}</TD>
+                                  <TD>{r.type === "OPENING" ? "Opening stock" : r.counted !== undefined ? `Stock count by ${r.party}: counted ${r.counted}` : r.party}{r.early && <span className="ml-1.5"><EarlyBadge /></span>}</TD>
                                   <TD>{p.unit}</TD>
                                 </>
                               ) : (
                                 <>
                                   <TD><ReasonText m={r} /></TD>
                                   <TD className="text-slate-700">
-                                    {r.party || (r.type === "OPENING" ? "" : <span className="text-slate-400">—</span>)}
+                                    {r.counted !== undefined && r.party ? <>Counted by {r.party}</> : r.party || (r.type === "OPENING" ? "" : <span className="text-slate-400">—</span>)}
+                                    {r.counted !== undefined && <span className="text-slate-500"> · register showed {r.register}</span>}
                                     {r.voucher_no && <span className="text-slate-500"> · {r.voucher_no}</span>}
                                     {r.remarks && <span className="text-slate-500"> · {r.remarks}</span>}
                                   </TD>
@@ -266,6 +267,7 @@ export default function ProductPage() {
                                     <Detail k="Reason" v={r.type === "OPENING" ? "Opening stock" : r.reason || "Not specified"} />
                                     <Detail k="Stock" v={`Balance b/f ${before} ${out ? "−" : "+"} ${r.qty} = Balance ${r.balance}`} />
                                     {r.early && <Detail k="Note" v="Sold before this stock was entered with Stock In" />}
+                                    {r.counted !== undefined && <Detail k="Stock count" v={`Register showed ${r.register}, counted ${r.counted}, so ${out ? "−" : "+"}${r.qty} was adjusted`} />}
                                     {r.remarks && <Detail k="Remarks" v={r.remarks} />}
                                     {r.party && <Detail k="Party" v={r.party} />}
                                     {r.voucher_no && <Detail k="Voucher / bill no" v={r.voucher_no} />}

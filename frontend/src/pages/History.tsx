@@ -1,7 +1,7 @@
 import * as React from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, Download, History as HistoryIcon, Printer, Search } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, ClipboardCheck, Download, History as HistoryIcon, Printer, Search } from "lucide-react";
 import { toast } from "sonner";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -68,7 +68,7 @@ export default function HistoryPage() {
     const t = setTimeout(() => window.print(), 50);
     return () => { clearTimeout(t); window.removeEventListener("afterprint", done); };
   }, [printRows]);
-  const shown = type === "IN" ? "Stock in only" : type === "OUT" ? "Stock out only" : type === "EARLY" ? "Sold before stock-in only" : "All movements";
+  const shown = type === "IN" ? "Stock in only" : type === "OUT" ? "Stock out only" : type === "EARLY" ? "Sold before stock-in only" : type === "COUNT" ? "Stock counts only" : "All movements";
 
   return (
     <>
@@ -96,12 +96,14 @@ export default function HistoryPage() {
               { value: "IN", label: <><ArrowDownToLine />In</>, tone: "in" },
               { value: "OUT", label: <><ArrowUpFromLine />Out</>, tone: "out" },
               { value: "EARLY", label: "Sold before stock-in" },
+              { value: "COUNT", label: "Stock count" },
             ]}
           />
           {filtered && (
             <Button variant="ghost" onClick={() => { setText(""); setParams(new URLSearchParams(), { replace: true }); }}>Clear filters</Button>
           )}
           <div className="ml-auto flex items-center gap-2">
+            <Button variant="outline" asChild><Link to="/stock-count"><ClipboardCheck />Stock count</Link></Button>
             <Button variant="outline" disabled={!total || badRange || preparing} onClick={print}><Printer />{preparing ? "Preparing…" : "Print"}</Button>
             <Button variant="outline" asChild disabled={!total || badRange}>
               <a href={!total || badRange ? undefined : api.historyExcelUrl({ from, to, type, q })} aria-disabled={!total || badRange} className={cn((!total || badRange) && "pointer-events-none opacity-50")}><Download />Excel</a>
@@ -155,7 +157,7 @@ export default function HistoryPage() {
                         <TD><ReasonText m={m} /></TD>
                         <TD align="right" className={cn("font-semibold", out ? "text-out" : "text-in")}>{out ? "−" : "+"}{m.qty}</TD>
                         <TD className="text-slate-600">
-                          {m.party || <span className="text-slate-400">—</span>}
+                          {m.counted !== undefined ? <>Counted by {m.party} · register showed {m.register}</> : m.party || <span className="text-slate-400">—</span>}
                           {m.voucher_no && <span className="text-slate-400"> · {m.voucher_no}</span>}
                           {m.remarks && <span className="text-slate-400"> · {m.remarks}</span>}
                         </TD>
@@ -214,7 +216,7 @@ function PrintView({ rows, shop, place, branch, from, to, shown, q }: {
                 <td className={cell}>{m.branch}</td>
                 <td className={cell}>{m.party}{m.remarks ? ` · ${m.remarks}` : ""}</td>
                 <td className={cell}>{m.description} [{m.code}]</td>
-                <td className={cell}>{m.type === "OPENING" ? "Opening stock" : m.reason}{m.early ? " (sold before stock-in)" : ""}</td>
+                <td className={cell}>{m.type === "OPENING" ? "Opening stock" : m.reason}{m.early ? " (sold before stock-in)" : ""}{m.counted !== undefined ? ` (counted ${m.counted}, register ${m.register})` : ""}</td>
                 <td className={cn(cell, "text-right")}>{out ? "" : m.qty}</td>
                 <td className={cn(cell, "text-right")}>{out ? m.qty : ""}</td>
               </tr>

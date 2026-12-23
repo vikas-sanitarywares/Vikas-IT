@@ -1,6 +1,6 @@
 import * as React from "react";
 import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
-import { ArrowDownToLine, ArrowUpFromLine, Check, ChevronRight, ChevronsUpDown, History, KeyRound, LayoutDashboard, Layers, LogOut, MapPin, Package, Settings, AlertTriangle, RotateCw } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Check, ClipboardCheck, ChevronRight, ChevronsUpDown, History, KeyRound, LayoutDashboard, Layers, LogOut, MapPin, Package, Settings, AlertTriangle, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useConfig } from "@/lib/queries";
 import { EXPECTED_API_VERSION } from "@/lib/api";
@@ -17,6 +17,7 @@ const NAV = [
   { title: "Stock operations", items: [
     { to: "/stock-in", label: "Stock In", icon: ArrowDownToLine, tone: "in" as const, dir: "IN" as const },
     { to: "/stock-out", label: "Stock Out", icon: ArrowUpFromLine, tone: "out" as const, dir: "OUT" as const },
+    { to: "/stock-count", label: "Stock count", icon: ClipboardCheck },
     { to: "/history", label: "Movement History", icon: History },
   ] },
   { title: "Administration", items: [{ to: "/settings", label: "Settings", icon: Settings }] },

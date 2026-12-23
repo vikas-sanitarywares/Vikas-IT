@@ -66,6 +66,16 @@ CREATE TABLE IF NOT EXISTS branches (
 # Same-day order: opening, then receipts, then issues, so a day that both
 # received and sold stock never shows a negative running balance in between.
 DAY_ORDER = "CASE type WHEN 'OPENING' THEN 0 WHEN 'IN' THEN 1 ELSE 2 END"
+# A stock count is saved as an ordinary stock in or stock out of the
+# difference, with this reason at the start of its note (no database change).
+COUNT_REASON = "Stock count"
+IS_COUNT = "m.note LIKE 'Stock count%'"
+# Ledger order. Within a day: entries saved before a stock count come first
+# (opening, receipts, issues), then the count, then entries saved after it, so
+# the balance right after a count is the counted figure. Needs alias m.
+ORDER = (f"m.date, (SELECT COUNT(*) FROM movements c WHERE c.product_id = m.product_id "
+         f"AND c.date = m.date AND c.branch = m.branch AND c.note LIKE 'Stock count%' AND c.id < m.id), "
+         f"CASE WHEN {IS_COUNT} THEN 9 ELSE {DAY_ORDER} END, m.id")
 # Written into the remarks of a sale made before its stock was entered.
 EARLY_NOTE = "Sold before stock was entered"
 
@@ -498,7 +508,7 @@ def _running_points(conn, product_id, after_date, branch=None):
     points = [running]
     for r in conn.execute(
         f"SELECT type, qty FROM movements m WHERE product_id = ? AND date > ?{bw} "
-        f"ORDER BY date, {DAY_ORDER}, id",
+        f"ORDER BY {ORDER}",
         [product_id, after_date] + ba,
     ):
         running += -r["qty"] if r["type"] == "OUT" else r["qty"]
@@ -516,7 +526,7 @@ def lowest_running(conn, product_id, branch=None):
     bw, ba = where_branch(branch)
     running, low = 0, 0
     for r in conn.execute(
-        f"SELECT type, qty FROM movements m WHERE product_id = ?{bw} ORDER BY date, {DAY_ORDER}, id",
+        f"SELECT type, qty FROM movements m WHERE product_id = ?{bw} ORDER BY {ORDER}",
         [product_id] + ba,
     ):
         running += -r["qty"] if r["type"] == "OUT" else r["qty"]
@@ -588,9 +598,11 @@ def list_movements(conn, date_from=None, date_to=None, product_id=None, type_=No
     if product_id:
         where.append("m.product_id = ?"); args.append(product_id)
     if type_ == "IN":
-        where.append("m.type IN ('IN','OPENING')")
+        where.append(f"m.type IN ('IN','OPENING') AND NOT {IS_COUNT}")
     elif type_ == "OUT":
-        where.append("m.type = 'OUT'")
+        where.append(f"m.type = 'OUT' AND NOT {IS_COUNT}")
+    elif type_ == "COUNT":
+        where.append(IS_COUNT)
     elif type_ == "EARLY":
         where.append("m.type = 'OUT' AND m.note LIKE ?"); args.append(f"%{SEP}{EARLY_NOTE}%")
     for word in (q or "").split():
@@ -626,7 +638,7 @@ def today_totals(conn, date, branch=None):
     row = conn.execute(
         "SELECT COALESCE(SUM(CASE WHEN type='IN' THEN qty END),0), "
         "       COALESCE(SUM(CASE WHEN type='OUT' THEN qty END),0) "
-        f"FROM movements m WHERE date = ?{bw}", [date] + ba).fetchone()
+        f"FROM movements m WHERE date = ? AND NOT {IS_COUNT}{bw}", [date] + ba).fetchone()
     return {"in": row[0], "out": row[1]}
 
 
@@ -684,6 +696,8 @@ def split_note(type_, note):
     if type_ == "OPENING":
         return "Opening stock", "" if note == "Opening stock" else note
     labels = [(r, r) for r in REASONS.get(type_, [])] + list(LEGACY_REASONS.items())
+    if type_ in ("IN", "OUT"):
+        labels.append((COUNT_REASON, COUNT_REASON))
     # Longest label first, so "Other stock issued" is not read as "Other".
     for label, reason in sorted(labels, key=lambda x: -len(x[0])):
         if note == label:
@@ -703,7 +717,57 @@ def with_reason(row):
     d["early"] = d["type"] == "OUT" and d["remarks"].startswith(EARLY_NOTE)
     if d["early"]:
         d["remarks"] = d["remarks"][len(EARLY_NOTE):].lstrip(" ·")
+    # A stock count: the figure counted and what the register showed before it.
+    if d["reason"] == COUNT_REASON:
+        m = COUNT_RE.match(d["remarks"])
+        if m:
+            d["counted"], d["register"] = int(m.group(1)), int(m.group(2))
+            d["remarks"] = m.group(3) or ""
     return d
+
+
+COUNT_RE = re.compile(r"^Counted (-?\d+), register showed (-?\d+)(?: · (.*))?$", re.S)
+
+
+def save_counts(conn, items, date, branch, counted_by, remarks=""):
+    """Stock counts: for each (product_id, counted), save one stock in or stock
+    out of the difference so the balance becomes the counted figure. Earlier
+    entries are not changed. A product whose count matches saves nothing.
+    Refused for a product with entries dated after the count date (the count
+    would no longer be the stock at that point)."""
+    counted_by = (counted_by or "").strip()
+    if not counted_by:
+        raise ValueError("Fill in Counted by")
+    if not items:
+        raise ValueError("Add at least one product you counted")
+    remarks = (remarks or "").strip()
+    bw, ba = where_branch(branch)
+    seen, results = set(), []
+    for it in items:
+        pid, counted = int(it["product_id"]), it.get("counted")
+        p = get_product(conn, pid)
+        if p is None:
+            raise ValueError("Product not found")
+        if counted is None or str(counted).strip() == "" or int(counted) < 0:
+            raise ValueError(f"Enter the counted quantity for {p['code']} (0 or more)")
+        counted = int(counted)
+        if pid in seen:
+            raise ValueError(f"{p['code']} is listed twice")
+        seen.add(pid)
+        later = conn.execute(f"SELECT MAX(m.date) FROM movements m WHERE m.product_id = ? AND m.date > ?{bw}",
+                             [pid, date] + ba).fetchone()[0]
+        if later:
+            raise ValueError(f"{p['code']} has entries dated after {date} (latest {later}). "
+                             "Count it on or after its latest entry.")
+        register = balance(conn, pid, branch=branch)
+        diff = counted - register
+        if diff:
+            note = f"{COUNT_REASON}{SEP}Counted {counted}, register showed {register}" + (f" · {remarks}" if remarks else "")
+            add_movement(conn, pid, date, "IN" if diff > 0 else "OUT", abs(diff), branch=branch,
+                         party=counted_by, note=note, allow_negative=True)
+        results.append({"product_id": pid, "code": p["code"], "description": p["description"],
+                        "register": register, "counted": counted, "difference": diff})
+    return results
 
 
 def ledger(conn, product_id, date_from=None, date_to=None, type_=None, branch=None):
@@ -722,7 +786,7 @@ def ledger(conn, product_id, date_from=None, date_to=None, type_=None, branch=No
     if date_to:
         sql += " AND date <= ?"
         args.append(date_to)
-    sql += f" ORDER BY date, {DAY_ORDER}, id"
+    sql += f" ORDER BY {ORDER}"
     running = bf
     rows, receipts, issues = [], 0, 0
     for m in conn.execute(sql, args).fetchall():
@@ -761,7 +825,7 @@ def waiting_for_stock_in(conn, branch=None):
     for r in rows:
         running, since = 0, None
         for m in conn.execute(
-                f"SELECT date, type, qty FROM movements m WHERE product_id = ?{bw} ORDER BY date, {DAY_ORDER}, id",
+                f"SELECT date, type, qty FROM movements m WHERE product_id = ?{bw} ORDER BY {ORDER}",
                 [r["id"]] + ba):
             running += -m["qty"] if m["type"] == "OUT" else m["qty"]
             if running < 0 and since is None:

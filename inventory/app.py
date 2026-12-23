@@ -208,7 +208,8 @@ def create_app(db_path=None):
         f, t, ty, q = a.get("from") or None, a.get("to") or None, a.get("type") or None, a.get("q", "")
         data = db.list_movements(conn(), f, t, None, ty, q, 100000, 0, branch())
         fmt = lambda d: dt.date.fromisoformat(d).strftime("%d-%m-%Y") if d else "-"
-        shown = {"IN": "Stock in only", "OUT": "Stock out only", "EARLY": "Sold before stock-in only"}.get(ty, "All movements")
+        shown = {"IN": "Stock in only", "OUT": "Stock out only", "EARLY": "Sold before stock-in only",
+                 "COUNT": "Stock counts only"}.get(ty, "All movements")
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "Movement History"
@@ -230,9 +231,12 @@ def create_app(db_path=None):
             reason = "Opening stock" if m["type"] == "OPENING" else (m["reason"] or "")
             if m.get("early"):
                 reason += " (sold before stock-in)"
+            remarks = m["remarks"]
+            if m.get("counted") is not None:
+                remarks = f"Counted {m['counted']}, register showed {m['register']}" + (f" · {remarks}" if remarks else "")
             ws.append([n, dt.date.fromisoformat(m["date"]), m["voucher_no"], m["branch"], m["party"],
                        m["code"], m["description"], reason,
-                       None if out else m["qty"], m["qty"] if out else None, m["remarks"]])
+                       None if out else m["qty"], m["qty"] if out else None, remarks])
         ws.append([None, None, None, None, None, None, None, "Total", rec, iss, None])
         for cell in ws[ws.max_row]:
             cell.font = Font(bold=True)
@@ -312,6 +316,21 @@ def create_app(db_path=None):
         except db.StockError as e:
             return jsonify(error=str(e)), 409
         return jsonify(saved=len(ids), ids=ids), 201
+
+    @app.post("/api/stock-count")
+    def stock_count():
+        """Save what was counted on the shelf: one adjustment per product whose
+        count differs from the register. Everyone, for their own branch."""
+        b = body()
+        date = b.get("date") or dt.date.today().isoformat()
+        if date > dt.date.today().isoformat():
+            raise ValueError("The count date can't be in the future")
+        where = need_branch()
+        c = conn()
+        with db.tx(c):
+            results = db.save_counts(c, b.get("items") or [], date, where,
+                                     b.get("counted_by", ""), b.get("remarks", ""))
+        return jsonify(results=results, adjusted=sum(1 for r in results if r["difference"])), 201
 
     @app.get("/api/movements/recent")
     def recent():
@@ -426,7 +445,8 @@ def create_app(db_path=None):
             opening = r["type"] == "OPENING"
             ws.append([sno, dt.date.fromisoformat(r["date"]), r["voucher_no"], r["branch"],
                        "Opening stock" if opening else
-                       (f"{r['party']} (sold before stock-in)".lstrip() if r.get("early") else r["party"]),
+                       (f"Stock count by {r['party']}: counted {r['counted']}" if r.get("counted") is not None else
+                        f"{r['party']} (sold before stock-in)".lstrip() if r.get("early") else r["party"]),
                        p["unit"],
                        None if r["type"] == "OUT" else r["qty"],
                        r["qty"] if r["type"] == "OUT" else None, r["balance"]])

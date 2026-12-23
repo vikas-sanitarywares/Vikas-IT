@@ -12,6 +12,7 @@ import Inventory from "./pages/Inventory";
 import ProductPage from "./pages/Product";
 import StockMovement from "./pages/StockMovement";
 import HistoryPage from "./pages/History";
+import StockCountPage from "./pages/StockCount";
 import SettingsPage from "./pages/Settings";
 
 const queryClient = new QueryClient({
@@ -28,6 +29,7 @@ const router = createHashRouter([
       { path: "/inventory/:id", element: <ProductPage /> },
       { path: "/stock-in", element: <StockMovement direction="IN" key="IN" /> },
       { path: "/stock-out", element: <StockMovement direction="OUT" key="OUT" /> },
+      { path: "/stock-count", element: <StockCountPage /> },
       { path: "/history", element: <HistoryPage /> },
       { path: "/settings", element: <SettingsPage /> },
       { path: "/settings/:section", element: <SettingsPage /> },

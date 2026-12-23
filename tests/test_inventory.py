@@ -464,3 +464,58 @@ def test_movement_history_excel_follows_filters(client):
     assert len(rows) == 2 and rows[-1][7:10] == ["Total", 0, 3]
     rows = sheet("?from=2026-12-02&q=basin")
     assert [r[5] for r in rows[:-1]] == ["B2"]
+
+
+def test_stock_count_sets_balance_without_changing_earlier_entries(client):
+    client.post("/api/products", json={"code": "A1", "description": "Tap"})
+    pid = client.get("/api/products?q=A1").json[0]["id"]
+    def move(t, d, qty, early=False):
+        r = client.post("/api/movements", json={"type": t, "date": d, "reason": "Other", "remarks": "x",
+                                                "early": early, "items": [{"product_id": pid, "qty": qty}]})
+        assert r.status_code == 201, r.json
+    # The user's example: 10 in, then 5, 6, 7, 2 out -> register shows -10.
+    move("IN", "2026-12-01", 10)
+    for q in (5, 6, 7, 2):
+        move("OUT", "2026-12-01", q, early=True)
+    assert client.get(f"/api/products/{pid}").json["balance"] == -10
+    # Next day the shelf has 20.
+    r = client.post("/api/stock-count", json={"date": "2026-12-02", "counted_by": "Sobin", "remarks": "monthly",
+                                              "items": [{"product_id": pid, "counted": 20}]})
+    assert r.status_code == 201, r.json
+    assert r.json["results"][0] | {} == {"product_id": pid, "code": "A1", "description": "Tap",
+                                         "register": -10, "counted": 20, "difference": 30}
+    move("IN", "2026-12-02", 10)   # saved after the count, same day
+    led = client.get(f"/api/ledger?product_id={pid}").json
+    assert [(x["type"], x["qty"], x["balance"]) for x in led["rows"]] == [
+        ("IN", 10, 10), ("OUT", 5, 5), ("OUT", 6, -1), ("OUT", 7, -8), ("OUT", 2, -10),
+        ("IN", 30, 20), ("IN", 10, 30)]
+    count = led["rows"][5]
+    assert (count["reason"], count["counted"], count["register"], count["remarks"], count["party"]) == \
+        ("Stock count", 20, -10, "monthly", "Sobin")
+    assert led["closing"] == 30
+    # A count lower than the register saves a stock out; a matching count saves nothing.
+    r = client.post("/api/stock-count", json={"date": "2026-12-02", "counted_by": "Sobin",
+                                              "items": [{"product_id": pid, "counted": 27}]})
+    assert r.json["adjusted"] == 1
+    r = client.post("/api/stock-count", json={"date": "2026-12-02", "counted_by": "Sobin",
+                                              "items": [{"product_id": pid, "counted": 27}]})
+    assert r.json["adjusted"] == 0 and r.json["results"][0]["difference"] == 0
+    assert client.get(f"/api/products/{pid}").json["balance"] == 27
+    # Movement History: its own filter; In / Out leave counts out.
+    hist = lambda t: client.get(f"/api/movements?type={t}").json["rows"]
+    assert [(m["type"], m["qty"]) for m in hist("COUNT")] == [("OUT", 3), ("IN", 30)]
+    assert all(m["reason"] != "Stock count" for m in hist("IN") + hist("OUT"))
+    # Refused: no one counted, a future date, a date before the product's latest entry, negative.
+    bad = [{"date": "2026-12-02", "counted_by": "", "items": [{"product_id": pid, "counted": 1}]},
+           {"date": "2999-01-01", "counted_by": "S", "items": [{"product_id": pid, "counted": 1}]},
+           {"date": "2026-12-01", "counted_by": "S", "items": [{"product_id": pid, "counted": 1}]},
+           {"date": "2026-12-02", "counted_by": "S", "items": [{"product_id": pid, "counted": -1}]}]
+    for b in bad:
+        assert client.post("/api/stock-count", json=b).status_code == 400, b
+    assert client.get(f"/api/products/{pid}").json["balance"] == 27
+    # Excel exports show the count.
+    ws = openpyxl.load_workbook(io.BytesIO(client.get(f"/api/ledger.xlsx?product_id={pid}").data)).active
+    assert any("Stock count by Sobin: counted 20" == r[4] for r in ws.iter_rows(values_only=True))
+    ws = openpyxl.load_workbook(io.BytesIO(client.get("/api/movements.xlsx?type=COUNT").data)).active
+    rows = [r for r in ws.iter_rows(min_row=6, values_only=True)]
+    assert rows[0][7] == "Stock count" and rows[0][10] == "Counted 20, register showed -10 · monthly"

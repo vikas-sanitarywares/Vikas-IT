@@ -50,6 +50,9 @@ export interface Movement {
   remarks: string;
   /** A sale made before its stock was entered ("Sell anyway"). */
   early?: boolean;
+  /** A stock count: the figure counted, and what the register showed before it. */
+  counted?: number;
+  register?: number;
   code?: string;
   description?: string;
   balance?: number;
@@ -245,6 +248,9 @@ export const api = {
     `/api/ledger.xlsx?${qs({ product_id: productId, from, to, type, branch: useBranchStore.getState().branch })}`,
   history: (f: { from?: string; to?: string; type?: string; q?: string; limit: number; offset: number }) =>
     request<History>(`/api/movements?${qs(f)}`),
+  saveCount: (b: { date: string; counted_by: string; remarks: string; items: { product_id: number; counted: number }[] }) =>
+    request<{ adjusted: number; results: { product_id: number; code: string; description: string; register: number; counted: number; difference: number }[] }>(
+      "/api/stock-count", json("POST", b)),
   historyExcelUrl: (f: { from?: string; to?: string; type?: string; q?: string }) =>
     `/api/movements.xlsx?${qs({ ...f, branch: useBranchStore.getState().branch })}`,
   setOpening: (productId: number, qty: number, date: string) =>

@@ -94,6 +94,9 @@ def test_staff_role_limits(app):
                          ("post", "/api/users"), ("delete", "/api/barcodes/X")):
         assert getattr(s, method)(path).status_code == 403, path
     assert s.post("/api/barcodes", json={"barcode": "B1", "product_id": 1, "move": True}).status_code in (400, 403)
+    # Staff can count stock in their own branch.
+    r = s.post("/api/stock-count", json={"counted_by": "Ravi", "items": []})
+    assert r.status_code == 400 and "at least one product" in r.json["error"]
 
 
 def test_reset_and_switch_off_sign_user_out(app):

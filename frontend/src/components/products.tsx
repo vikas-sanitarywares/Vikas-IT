@@ -28,8 +28,16 @@ export function StockBadge({ balance }: { balance: number }) {
   );
 }
 
-export function ReasonText({ m }: { m: Pick<Movement, "type" | "reason" | "early"> }) {
+export function ReasonText({ m }: { m: Pick<Movement, "type" | "reason" | "early" | "counted"> }) {
   if (m.type === "OPENING") return <Badge tone="blue">Opening stock</Badge>;
+  if (m.reason === "Stock count") {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1">
+        <Badge tone="amber" title="Stock counted on the shelf; this entry sets the balance to the count">Stock count</Badge>
+        {m.counted !== undefined && <span className="text-[12px] text-slate-600">counted {m.counted}</span>}
+      </span>
+    );
+  }
   const reason = !m.reason
     ? <span className="text-slate-400" title="Recorded without a reason (imported or older entry)">—</span>
     : <Badge tone={m.type === "IN" ? "in" : "out"}>{m.reason}</Badge>;
