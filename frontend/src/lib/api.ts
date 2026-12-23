@@ -245,6 +245,8 @@ export const api = {
     `/api/ledger.xlsx?${qs({ product_id: productId, from, to, type, branch: useBranchStore.getState().branch })}`,
   history: (f: { from?: string; to?: string; type?: string; q?: string; limit: number; offset: number }) =>
     request<History>(`/api/movements?${qs(f)}`),
+  historyExcelUrl: (f: { from?: string; to?: string; type?: string; q?: string }) =>
+    `/api/movements.xlsx?${qs({ ...f, branch: useBranchStore.getState().branch })}`,
   setOpening: (productId: number, qty: number, date: string) =>
     request<Product>("/api/opening", json("POST", { product_id: productId, qty, date })),
   barcodes: () => request<BarcodeLink[]>("/api/barcodes"),

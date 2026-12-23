@@ -438,3 +438,29 @@ def test_barcode_import_checks_first_and_moves_only_when_ticked(client):
     assert (r["added"], r["moved"]) == (0, 1)
     assert links()["MOVE-1"] == "B2"
     assert client.get("/api/lookup?code=8901234567890").json["code"] == "C3"
+
+
+def test_movement_history_excel_follows_filters(client):
+    client.post("/api/products", json={"code": "A1", "description": "Tap"})
+    client.post("/api/products", json={"code": "B2", "description": "Basin"})
+    ids = {p["code"]: p["id"] for p in client.get("/api/products?limit=50").json}
+    def move(t, d, pid, qty, party):
+        r = client.post("/api/movements", json={"type": t, "date": d, "reason": "Other", "remarks": "x",
+                                                "party": party, "items": [{"product_id": pid, "qty": qty}]})
+        assert r.status_code == 201, r.json
+    move("IN", "2026-12-01", ids["A1"], 10, "Kohler")
+    move("IN", "2026-12-02", ids["B2"], 4, "Kohler")
+    move("OUT", "2026-12-03", ids["A1"], 3, "Ravi")
+    def sheet(qs=""):
+        r = client.get("/api/movements.xlsx" + qs)
+        assert r.status_code == 200
+        ws = openpyxl.load_workbook(io.BytesIO(r.data)).active
+        return [list(row) for row in ws.iter_rows(min_row=6, values_only=True)]
+    rows = sheet()
+    assert [r[5] for r in rows[:-1]] == ["A1", "B2", "A1"]          # oldest first
+    assert rows[-1][7:10] == ["Total", 14, 3]
+    assert rows[2][8:10] == [None, 3] and rows[2][4] == "Ravi"
+    rows = sheet("?type=OUT")
+    assert len(rows) == 2 and rows[-1][7:10] == ["Total", 0, 3]
+    rows = sheet("?from=2026-12-02&q=basin")
+    assert [r[5] for r in rows[:-1]] == ["B2"]

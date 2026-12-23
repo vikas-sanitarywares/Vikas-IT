@@ -1,13 +1,14 @@
 import * as React from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, History as HistoryIcon, Search } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, Download, History as HistoryIcon, Printer, Search } from "lucide-react";
+import { toast } from "sonner";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card, Code, EmptyState, ErrorState, Field, Input, Loading, Segmented } from "@/components/ui/primitives";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ProductName, ReasonText } from "@/components/products";
-import { api } from "@/lib/api";
+import { api, type History } from "@/lib/api";
 import { useConfig } from "@/lib/queries";
 import { useAuth } from "@/components/AuthGate";
 import { cn, fmtDate, fmtNum } from "@/lib/utils";
@@ -43,10 +44,37 @@ export default function HistoryPage() {
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const filtered = !!(from || to || type || q);
 
+  // Print every matching movement (not only this page of 50), oldest first.
+  const [printRows, setPrintRows] = React.useState<History["rows"] | null>(null);
+  const [preparing, setPreparing] = React.useState(false);
+  const print = async () => {
+    setPreparing(true);
+    try {
+      const all: History["rows"] = [];
+      for (let offset = 0; ; offset += 5000) {
+        const r = await api.history({ from, to, type, q, limit: 5000, offset });
+        all.push(...r.rows);
+        if (all.length >= r.total || !r.rows.length) break;
+      }
+      setPrintRows(all.reverse());
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally { setPreparing(false); }
+  };
+  React.useEffect(() => {
+    if (!printRows) return;
+    const done = () => setPrintRows(null);
+    window.addEventListener("afterprint", done, { once: true });
+    const t = setTimeout(() => window.print(), 50);
+    return () => { clearTimeout(t); window.removeEventListener("afterprint", done); };
+  }, [printRows]);
+  const shown = type === "IN" ? "Stock in only" : type === "OUT" ? "Stock out only" : type === "EARLY" ? "Sold before stock-in only" : "All movements";
+
   return (
     <>
       <PageHeader crumbs={[{ label: "Stock operations" }, { label: "Movement History" }]} />
-      <PageBody>
+      {printRows && <PrintView rows={printRows} shop={config.data?.shop} place={config.data?.place} branch={branch} from={from} to={to} shown={shown} q={q} />}
+      <PageBody className={cn(printRows && "no-print")}>
         <div className="flex flex-wrap items-end gap-2.5">
           <Field label="Product, party or bill no" className="min-w-[260px] flex-1">
             <div className="relative">
@@ -73,7 +101,16 @@ export default function HistoryPage() {
           {filtered && (
             <Button variant="ghost" onClick={() => { setText(""); setParams(new URLSearchParams(), { replace: true }); }}>Clear filters</Button>
           )}
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="outline" disabled={!total || badRange || preparing} onClick={print}><Printer />{preparing ? "Preparing…" : "Print"}</Button>
+            <Button variant="outline" asChild disabled={!total || badRange}>
+              <a href={!total || badRange ? undefined : api.historyExcelUrl({ from, to, type, q })} aria-disabled={!total || badRange} className={cn((!total || badRange) && "pointer-events-none opacity-50")}><Download />Excel</a>
+            </Button>
+          </div>
         </div>
+        {total > 0 && !badRange && (
+          <p className="-mt-1 text-[12px] text-slate-500">Print and Excel include all {fmtNum(total)} movement{total === 1 ? "" : "s"} matching these filters, oldest first.</p>
+        )}
 
         <Card className="overflow-hidden">
           {badRange ? (
@@ -142,5 +179,54 @@ export default function HistoryPage() {
         </Card>
       </PageBody>
     </>
+  );
+}
+
+/** The printed register: shop heading, filters, every matching movement, totals. */
+function PrintView({ rows, shop, place, branch, from, to, shown, q }: {
+  rows: History["rows"]; shop?: string; place?: string; branch: string | null; from: string; to: string; shown: string; q: string;
+}) {
+  let rec = 0, iss = 0;
+  for (const m of rows) { if (m.type === "OUT") iss += m.qty; else rec += m.qty; }
+  const cell = "border border-slate-400 px-1.5 py-0.5";
+  return (
+    <div className="print-only p-2 text-[11px] text-black">
+      <div className="mb-2 text-center">
+        <div className="text-[15px] font-bold">{shop}</div>
+        <div>{place} · Branch: {branch || "All branches"}</div>
+        <div className="mt-1 font-semibold">Movement History</div>
+        <div>From: {from ? fmtDate(from) : "-"} To: {to ? fmtDate(to) : "-"} · {shown}{q ? ` · Search: ${q}` : ""}</div>
+      </div>
+      <table className="w-full border-collapse">
+        <thead>
+          <tr className="bg-slate-100 text-left">
+            {["SNo", "Date", "Voucher No", "Branch", "Party", "Product", "Reason", "Receipts", "Issues"].map((h) => <th key={h} className={cell}>{h}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((m, i) => {
+            const out = m.type === "OUT";
+            return (
+              <tr key={m.id} className="break-inside-avoid">
+                <td className={cell}>{i + 1}</td>
+                <td className={cn(cell, "whitespace-nowrap")}>{fmtDate(m.date)}</td>
+                <td className={cell}>{m.voucher_no}</td>
+                <td className={cell}>{m.branch}</td>
+                <td className={cell}>{m.party}{m.remarks ? ` · ${m.remarks}` : ""}</td>
+                <td className={cell}>{m.description} [{m.code}]</td>
+                <td className={cell}>{m.type === "OPENING" ? "Opening stock" : m.reason}{m.early ? " (sold before stock-in)" : ""}</td>
+                <td className={cn(cell, "text-right")}>{out ? "" : m.qty}</td>
+                <td className={cn(cell, "text-right")}>{out ? m.qty : ""}</td>
+              </tr>
+            );
+          })}
+          <tr className="font-bold">
+            <td className={cell} colSpan={7} align="right">Total</td>
+            <td className={cn(cell, "text-right")}>{rec}</td>
+            <td className={cn(cell, "text-right")}>{iss}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   );
 }

@@ -199,7 +199,53 @@ def create_app(db_path=None):
         return jsonify(db.list_movements(
             conn(), a.get("from") or None, a.get("to") or None,
             int(a["product_id"]) if a.get("product_id") else None, a.get("type") or None,
-            a.get("q", ""), min(int(a.get("limit", 50)), 500), int(a.get("offset", 0)), branch()))
+            a.get("q", ""), min(int(a.get("limit", 50)), 5000), int(a.get("offset", 0)), branch()))
+
+    @app.get("/api/movements.xlsx")
+    def movements_xlsx():
+        """Movement History as Excel: every movement matching the filters on screen."""
+        a = request.args
+        f, t, ty, q = a.get("from") or None, a.get("to") or None, a.get("type") or None, a.get("q", "")
+        data = db.list_movements(conn(), f, t, None, ty, q, 100000, 0, branch())
+        fmt = lambda d: dt.date.fromisoformat(d).strftime("%d-%m-%Y") if d else "-"
+        shown = {"IN": "Stock in only", "OUT": "Stock out only", "EARLY": "Sold before stock-in only"}.get(ty, "All movements")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Movement History"
+        ws.append([SHOP_NAME]); ws.append([f"{SHOP_PLACE} · Branch: {branch() or 'All branches'}"])
+        ws.append(["Movement History"])
+        ws.append([f"From: {fmt(f)} To: {fmt(t)}    {shown}" + (f"    Search: {q.strip()}" if q.strip() else "")])
+        ws.append(["SNo", "Date", "Voucher No", "Branch", "Party", "Product Code", "Product Description",
+                   "Reason", "Receipts Quantity", "Issues Quantity", "Remarks"])
+        for r in range(1, 6):
+            ws.cell(r, 1).font = Font(bold=True)
+        for cell in ws[5]:
+            cell.font = Font(bold=True)
+        rec = iss = 0
+        # Oldest first, like a register.
+        for n, m in enumerate(reversed(data["rows"]), start=1):
+            out = m["type"] == "OUT"
+            rec += 0 if out else m["qty"]
+            iss += m["qty"] if out else 0
+            reason = "Opening stock" if m["type"] == "OPENING" else (m["reason"] or "")
+            if m.get("early"):
+                reason += " (sold before stock-in)"
+            ws.append([n, dt.date.fromisoformat(m["date"]), m["voucher_no"], m["branch"], m["party"],
+                       m["code"], m["description"], reason,
+                       None if out else m["qty"], m["qty"] if out else None, m["remarks"]])
+        ws.append([None, None, None, None, None, None, None, "Total", rec, iss, None])
+        for cell in ws[ws.max_row]:
+            cell.font = Font(bold=True)
+        for row in ws.iter_rows(min_row=6, min_col=2, max_col=2):
+            row[0].number_format = "DD-MM-YYYY"
+        for col, w in zip("ABCDEFGHIJK", (6, 12, 12, 12, 28, 16, 40, 26, 12, 12, 30)):
+            ws.column_dimensions[col].width = w
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        name = f"Movement History {branch() or 'All branches'}" + (f" {f} to {t}" if f and t else "")
+        return send_file(buf, as_attachment=True, download_name=f"{name}.xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
     @app.post("/api/barcodes")
     def link_barcode():
