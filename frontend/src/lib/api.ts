@@ -263,7 +263,7 @@ export const api = {
     request<Product>("/api/barcodes", json("POST", { barcode, product_id: productId, move })),
   unlinkBarcode: (barcode: string) =>
     request<{ ok: true }>(`/api/barcodes/${encodeURIComponent(barcode)}`, { method: "DELETE" }),
-  parties: (q: string) => request<string[]>(`/api/parties?${qs({ q })}`),
+  parties: (q: string, kind = "") => request<string[]>(`/api/parties?${qs({ q, kind })}`),
   upload: <T,>(path: string, form: FormData) => request<T>(path, { method: "POST", body: form }),
 
   // sign-in and sessions

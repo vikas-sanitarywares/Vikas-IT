@@ -555,3 +555,23 @@ def test_delete_products_only_without_entries(client):
     assert r.json == {"deleted": ["B2", "C3"], "skipped": ["A1"]}
     assert [p["code"] for p in client.get("/api/products?limit=50").json] == ["A1"]
     assert client.get("/api/barcodes").json == []
+
+
+def test_party_suggestions_by_kind(client):
+    client.post("/api/products", json={"code": "A1", "description": "Tap"})
+    pid = client.get("/api/products?q=A1").json[0]["id"]
+    def move(t, reason, party, qty=1):
+        r = client.post("/api/movements", json={"type": t, "date": "2026-12-01", "reason": reason, "party": party,
+                                                "voucher_no": "B1", "items": [{"product_id": pid, "qty": qty}]})
+        assert r.status_code == 201, r.json
+    move("IN", "New stock received", "Kohler India Corp", 5)
+    move("IN", "New stock received", "Kohler India Corp", 5)
+    move("IN", "New stock received", "Jaquar Supplies", 5)
+    move("OUT", "Customer purchase", "Ravi Kumar")
+    move("OUT", "Return to supplier", "Old Supplier Co")
+    client.post("/api/stock-count", json={"counted_by": "Sobin", "items": [{"product_id": pid, "counted": 3}]})
+    get = lambda **a: client.get("/api/parties", query_string=a).json
+    assert get(kind="supplier") == ["Kohler India Corp", "Old Supplier Co", "Jaquar Supplies"]   # most used, then latest
+    assert get(kind="supplier", q="jaq") == ["Jaquar Supplies"]
+    assert get(kind="customer") == ["Ravi Kumar"]
+    assert "Sobin" not in get()   # whoever counted stock is not a party

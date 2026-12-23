@@ -96,7 +96,6 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
   const [unknown, setUnknown] = React.useState<string | null>(null);
   const unknownResolve = React.useRef<(p: Product | null) => void>(() => {});
   const [showMore, setShowMore] = React.useState(false);
-  const [parties, setParties] = React.useState<string[]>([]);
   const [clearAsk, setClearAsk] = React.useState(false);
   const [earlyAsk, setEarlyAsk] = React.useState(false);
   const [shelf, setShelf] = React.useState<Record<number, string>>({});
@@ -262,10 +261,6 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
   const setQty = (i: number, q: number) => set((d) => ({ lines: d.lines.map((l, j) => (j === i ? { ...l, qty: q } : l)) }));
   const remove = (i: number) => { set((d) => ({ lines: d.lines.filter((_, j) => j !== i) })); focusScan(); };
 
-  const onPartyInput = async (v: string) => {
-    setValue("party", v);
-    try { setParties(await api.parties(v)); } catch { /* suggestions are optional */ }
-  };
 
   const tone = dir === "IN" ? "in" : "out";
   const Icon = copy.icon;
@@ -331,6 +326,17 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
               {fieldsShown &&
                 rc!.fields.map((f) => (
                   <Field key={f.key} label={<>{f.label} <span className="text-out" aria-hidden>*</span></>} className={f.key === "remarks" ? "w-[420px]" : f.key === "party" ? "w-[300px]" : "w-[200px]"}>
+                    {f.key === "party" ? (
+                      <PartyInput
+                        value={value("party")}
+                        onChange={(v) => setValue("party", v)}
+                        kind={rc!.suggest}
+                        what={f.label.toLowerCase()}
+                        placeholder={f.placeholder ?? "Required"}
+                        invalid={lines.length > 0 && !value("party").trim()}
+                        onDone={focusScan}
+                      />
+                    ) : (
                     <Input
                       value={value(f.key)}
                       placeholder={f.placeholder ?? "Required"}
@@ -338,10 +344,10 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                       aria-required
                       aria-invalid={lines.length > 0 && !value(f.key).trim()}
                       className={lines.length > 0 && !value(f.key).trim() ? "border-amber-400 bg-amber-50/40" : undefined}
-                      list={f.key === "party" ? "party-suggestions" : undefined}
-                      onChange={(e) => (f.key === "party" ? onPartyInput(e.target.value) : setValue(f.key, e.target.value))}
+                      onChange={(e) => setValue(f.key, e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); focusScan(); } }}
                     />
+                    )}
                   </Field>
                 ))}
               {showMore && (
@@ -351,7 +357,6 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                   </Field>
                 </>
               )}
-              <datalist id="party-suggestions">{parties.map((p) => <option key={p} value={p} />)}</datalist>
             </div>
           )}
         </Card>
@@ -667,6 +672,83 @@ function Row({ k, v }: { k: string; v: string }) {
     <div className="flex justify-between gap-3 text-[13px]">
       <span className="shrink-0 text-slate-500">{k}</span>
       <span className="truncate text-right font-medium" title={v}>{v}</span>
+    </div>
+  );
+}
+
+/** The supplier / customer / location box: suggests names used before, most used
+ *  first, as soon as it is clicked; typing narrows the list. A new name can
+ *  always be typed. */
+function PartyInput({ value, onChange, kind, what, placeholder, invalid, onDone }: {
+  value: string;
+  onChange: (v: string) => void;
+  kind?: "supplier" | "customer" | "location";
+  what: string;
+  placeholder: string;
+  invalid: boolean;
+  onDone: () => void;
+}) {
+  const [items, setItems] = React.useState<string[]>([]);
+  const [open, setOpen] = React.useState(false);
+  const [sel, setSel] = React.useState(-1);
+  const seq = React.useRef(0);
+  const load = React.useCallback((q: string) => {
+    const my = ++seq.current;
+    api.parties(q, kind ?? "").then((r) => { if (my === seq.current) { setItems(r); setSel(-1); } }).catch(() => { /* optional */ });
+  }, [kind]);
+  React.useEffect(() => {
+    if (!open) return;
+    const t = setTimeout(() => load(value.trim()), 150);
+    return () => clearTimeout(t);
+  }, [value, open, load]);
+  const shown = items.filter((p) => p !== value);
+  const choose = (p: string) => { onChange(p); setOpen(false); onDone(); };
+  return (
+    <div className="relative">
+      <Input
+        value={value}
+        placeholder={placeholder}
+        required
+        aria-required
+        aria-invalid={invalid}
+        aria-autocomplete="list"
+        aria-expanded={open && shown.length > 0}
+        role="combobox"
+        className={invalid ? "border-amber-400 bg-amber-50/40" : undefined}
+        autoComplete="off"
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={(e) => { onChange(e.target.value); setOpen(true); }}
+        onKeyDown={(e) => {
+          if ((e.key === "ArrowDown" || e.key === "ArrowUp") && shown.length) {
+            e.preventDefault();
+            setOpen(true);
+            setSel((i) => (e.key === "ArrowDown" ? (i + 1) % shown.length : (i <= 0 ? shown.length - 1 : i - 1)));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            if (open && sel >= 0 && shown[sel]) choose(shown[sel]);
+            else { setOpen(false); onDone(); }
+          } else if (e.key === "Escape") setOpen(false);
+        }}
+      />
+      {open && shown.length > 0 && (
+        <ul role="listbox" aria-label={`Earlier ${what} names`} className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-auto rounded-md border border-slate-200 bg-white p-1 shadow-lg">
+          <li className="px-2.5 pb-1 pt-0.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">{value.trim() ? "Matching" : "Used before"}</li>
+          {shown.map((p, i) => (
+            <li
+              key={p}
+              role="option"
+              aria-selected={i === sel}
+              onMouseDown={(e) => { e.preventDefault(); choose(p); }}
+              onMouseMove={() => sel !== i && setSel(i)}
+              title={p}
+              className={cn("cursor-pointer break-words rounded px-2.5 py-1.5 text-[13px] leading-snug", i === sel && "bg-slate-100")}
+            >
+              {p}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

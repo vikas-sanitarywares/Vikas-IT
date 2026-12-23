@@ -417,13 +417,31 @@ def create_app(db_path=None):
             name = db.delete_branch(c, bid)
         return jsonify(removed=name)
 
+    # Which reasons' party names to suggest for each kind of field.
+    PARTY_KINDS = {
+        "supplier": ["New stock received", "Return to supplier"],
+        "customer": ["Customer purchase", "Customer return"],
+        "location": ["Transfer received", "Transfer to another location"],
+    }
+
     @app.get("/api/parties")
     def parties():
-        q = request.args.get("q", "")
-        bw, ba = db.where_branch(branch())
+        """Names typed before, most used first (then most recent). With `kind`,
+        only names used for that kind (suppliers, customers or locations), from
+        every branch; without it, any name used in this branch."""
+        q = request.args.get("q", "").strip()
+        reasons = PARTY_KINDS.get(request.args.get("kind", ""))
+        args = [f"%{q}%"]
+        if reasons:
+            where = " AND (" + " OR ".join(["m.note LIKE ?"] * len(reasons)) + ")"
+            args += [f"{r}%" for r in reasons]
+        else:
+            bw, ba = db.where_branch(branch())
+            where = f" AND NOT {db.IS_COUNT}{bw}"
+            args += ba
         rows = conn().execute(
-            f"SELECT party, COUNT(*) n FROM movements m WHERE party <> '' AND party LIKE ?{bw} "
-            "GROUP BY party ORDER BY n DESC LIMIT 15", [f"%{q}%"] + ba).fetchall()
+            f"SELECT party, COUNT(*) n, MAX(m.id) last FROM movements m WHERE party <> '' AND party LIKE ?{where} "
+            "GROUP BY party ORDER BY n DESC, last DESC LIMIT 20", args).fetchall()
         return jsonify([r["party"] for r in rows])
 
     # ------------------------------------------------------------ ledger

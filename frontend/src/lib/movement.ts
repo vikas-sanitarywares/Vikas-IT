@@ -10,22 +10,27 @@ export interface ReasonConfig {
   fields: { key: FieldKey; label: string; placeholder?: string }[];
   note?: string;
   partyLabel?: string;
+  /** Which names to suggest in the party field. */
+  suggest?: "supplier" | "customer" | "location";
 }
 
 export const REASON_FIELDS: Record<string, ReasonConfig> = {
   "New stock received": {
     fields: [{ key: "party", label: "Supplier", placeholder: "e.g. Kohler India Corp" }, { key: "voucher", label: "Bill / reference no" }],
+    suggest: "supplier",
   },
   "Customer return": {
     fields: [{ key: "party", label: "Customer" }, { key: "voucher", label: "Bill no" }],
+    suggest: "customer",
     note: "Only scan items that are going back on the shelf to be sold again.",
   },
-  "Transfer received": { fields: [{ key: "party", label: "Received from (location)" }] },
+  "Transfer received": { fields: [{ key: "party", label: "Received from (location)" }], suggest: "location" },
   "Customer purchase": {
     fields: [{ key: "party", label: "Customer" }, { key: "voucher", label: "Bill no" }],
+    suggest: "customer",
   },
-  "Transfer to another location": { fields: [{ key: "party", label: "Sent to (location)" }] },
-  "Return to supplier": { fields: [{ key: "party", label: "Supplier" }, { key: "voucher", label: "Reference no" }] },
+  "Transfer to another location": { fields: [{ key: "party", label: "Sent to (location)" }], suggest: "location" },
+  "Return to supplier": { fields: [{ key: "party", label: "Supplier" }, { key: "voucher", label: "Reference no" }], suggest: "supplier" },
   "Damaged stock removed": { fields: [{ key: "remarks", label: "What happened?", placeholder: "e.g. broken in transit" }] },
   Other: { fields: [{ key: "remarks", label: "Remarks", placeholder: "Why is stock moving?" }] },
 };
