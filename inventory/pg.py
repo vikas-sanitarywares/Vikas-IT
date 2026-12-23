@@ -158,14 +158,48 @@ class Connection:
     is_pg = True
 
     def __init__(self, url):
+        self.url = url
+        self._reused = False   # True while a kept connection runs its first statement
+        self._open()
+
+    def _open(self):
         import psycopg
-        self._conn = psycopg.connect(url, autocommit=True, prepare_threshold=None,
+        self._conn = psycopg.connect(self.url, autocommit=True, prepare_threshold=None,
                                      cursor_factory=psycopg.ClientCursor, connect_timeout=10)
 
+    @property
+    def usable(self):
+        return not (self._conn.closed or self._conn.broken)
+
+    def begin_request(self):
+        """Called when a kept connection is used for a new request. If the server
+        closed it while idle, the request's first statement reconnects and runs
+        again (nothing can have been saved through a dead connection)."""
+        self._reused = True
+
+    def end_request(self):
+        """Leave the connection clean for the next request: no open transaction."""
+        import psycopg
+        try:
+            if self.usable and self._conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+                self._conn.execute("ROLLBACK")
+        except psycopg.Error:
+            pass
+
     def execute(self, sql, args=()):
+        import psycopg
         q = translate(sql)
-        cur = self._conn.cursor()
-        cur.execute(q, list(args) if args else None)
+        try:
+            cur = self._conn.cursor()
+            cur.execute(q, list(args) if args else None)
+        except psycopg.OperationalError:
+            if not (self._reused and not self.usable):
+                raise
+            self._open()           # the kept connection had died: reconnect once
+            cur = self._conn.cursor()
+            cur.execute(q, list(args) if args else None)
+        finally:
+            self._reused = False
         return Cursor(cur, inserted=q.rstrip().upper().endswith("RETURNING ID"))
 
     def executescript(self, script):

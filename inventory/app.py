@@ -5,6 +5,7 @@ Run:  python -m inventory.app      then open http://localhost:5000
 import datetime as dt
 import io
 import os
+import threading
 import time
 
 import openpyxl
@@ -31,16 +32,31 @@ def create_app(db_path=None):
     app.config["DB_PATH"] = db_path or db.DEFAULT_PATH
     app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
 
+    # An online (Postgres) connection takes several network round trips to open,
+    # so a warm server keeps one per thread and reuses it for the next request.
+    # The local SQLite file is cheap to open and is opened per request as before.
+    kept = threading.local()
+
     def conn():
         if "conn" not in g:
-            g.conn = db.connect(app.config["DB_PATH"])
+            c = getattr(kept, "conn", None)
+            if c is not None and c.usable:
+                c.begin_request()
+            else:
+                c = db.connect(app.config["DB_PATH"])
+                if getattr(c, "is_pg", False):
+                    kept.conn = c
+            g.conn = c
         return g.conn
 
     # The sign-in tables are new and separate; create them if missing.
     c0 = db.migrate(app.config["DB_PATH"])
     auth.migrate(c0)
     db.seed_branches(c0)
-    c0.close()
+    if getattr(c0, "is_pg", False):
+        kept.conn = c0   # reuse the start-up connection for the first request
+    else:
+        c0.close()
 
     @app.before_request
     def _branches():
@@ -54,7 +70,11 @@ def create_app(db_path=None):
     @app.teardown_appcontext
     def _close(_exc):
         c = g.pop("conn", None)
-        if c is not None:
+        if c is None:
+            return
+        if getattr(c, "is_pg", False) and getattr(kept, "conn", None) is c:
+            c.end_request()   # kept open for the next request
+        else:
             c.close()
 
     @app.errorhandler(ValueError)
