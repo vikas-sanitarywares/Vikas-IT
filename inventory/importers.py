@@ -65,25 +65,20 @@ def import_master(conn, fileobj):
         for i, v in enumerate(r):
             if _norm(v) == "brand":
                 brand_col = i
-    added = updated = 0
-    skipped = []
-    with db.tx(conn):
-        for row in ws.iter_rows(min_row=hdr + 1, values_only=True):
-            code = row[cols["code"]] if cols["code"] < len(row) else None
-            desc = row[cols["description"]] if cols["description"] < len(row) else None
-            if code is None or str(code).strip() == "":
-                if desc and not str(desc).startswith(("Date", "User Name")):
-                    skipped.append(str(desc))
-                continue
-            if isinstance(code, float) and code.is_integer():
-                code = int(code)
-            brand = row[brand_col] if brand_col is not None and brand_col < len(row) else None
-            result = db.upsert_product(conn, str(code).strip(), str(desc or "").strip(),
-                                       str(brand).strip() if brand else "Kohler")
-            if result == "added":
-                added += 1
-            else:
-                updated += 1
+    rows, skipped = [], []
+    for row in ws.iter_rows(min_row=hdr + 1, values_only=True):
+        code = row[cols["code"]] if cols["code"] < len(row) else None
+        desc = row[cols["description"]] if cols["description"] < len(row) else None
+        if code is None or str(code).strip() == "":
+            if desc and not str(desc).startswith(("Date", "User Name")):
+                skipped.append(str(desc))
+            continue
+        if isinstance(code, float) and code.is_integer():
+            code = int(code)
+        brand = row[brand_col] if brand_col is not None and brand_col < len(row) else None
+        rows.append((str(code).strip(), str(desc or "").strip(), str(brand).strip() if brand else "Kohler"))
+    with db.tx(conn):   # saved in a few batches: fast also on an online database
+        added, updated = db.upsert_products(conn, rows)
     return {"added": added, "updated": updated, "skipped_no_code": skipped}
 
 
@@ -146,18 +141,20 @@ def import_opening(conn, fileobj, date, branch=None):
         "code": ["short", "code", "productcode", "productid", "itemcode", "barcode"],
         "qty": ["qty", "quantity", "opening", "openingqty", "openingstock", "stock", "balance"],
     })
-    done, unknown = 0, []
+    done, unknown, items = 0, [], []
     with db.tx(conn):
+        index = db.product_index(conn)
         for row in ws.iter_rows(min_row=hdr + 1, values_only=True):
             code = row[cols["code"]]
             if code is None or str(code).strip() == "":
                 continue
             if isinstance(code, float) and code.is_integer():
                 code = int(code)
-            p = db.find_product(conn, str(code))
-            if p is None:
+            pid = index.get(str(code).strip().lower())
+            if pid is None:
                 unknown.append(str(code))
                 continue
-            db.set_opening(conn, p["id"], date, _to_int(row[cols["qty"]]), branch=branch)
+            items.append((pid, _to_int(row[cols["qty"]])))
             done += 1
+        db.set_openings(conn, items, date, branch=branch)
     return {"set": done, "unknown_codes": unknown}

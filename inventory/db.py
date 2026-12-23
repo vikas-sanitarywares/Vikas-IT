@@ -347,6 +347,82 @@ def upsert_product(conn, code, description, brand="Kohler", unit="Nos"):
     return "added"
 
 
+BATCH = 400   # rows per INSERT statement in bulk imports
+
+
+def upsert_products(conn, rows):
+    """Bulk version of upsert_product for imports: the same result as calling it
+    once per row, in a few database round trips instead of thousands (each
+    round trip to an online database takes milliseconds).
+    rows: (code, description, brand) in file order. Returns (added, updated)."""
+    existing = {r["code"].lower(): {"id": r["id"], "description": r["description"], "brand": r["brand"]}
+                for r in conn.execute("SELECT id, code, description, brand FROM products").fetchall()}
+    new = {}        # lower(code) -> [code, description, brand], in first-seen order
+    changes = {}    # id -> [description, brand]
+    added = updated = 0
+    for code, description, brand in rows:
+        code, key, brand = str(code).strip(), str(code).strip().lower(), brand or "Kohler"
+        if key in new:            # repeated in the file: later rows update the first
+            if description:
+                new[key][1] = description
+            new[key][2] = brand
+            updated += 1
+        elif key in existing:
+            e = existing[key]
+            d = description or e["description"]   # a blank description never wipes a name
+            if (d, brand) != (e["description"], e["brand"]):
+                changes[e["id"]] = [d, brand]
+                e["description"], e["brand"] = d, brand
+            updated += 1
+        else:
+            new[key] = [code, description, brand]
+            added += 1
+    items = list(new.values())
+    for i in range(0, len(items), BATCH):
+        chunk = items[i:i + BATCH]
+        conn.execute("INSERT INTO products (code, description, brand, unit) VALUES "
+                     + ", ".join(["(?,?,?,'Nos')"] * len(chunk)),
+                     [v for row in chunk for v in row])
+    for pid, (d, b) in changes.items():   # only products whose name or brand changed
+        conn.execute("UPDATE products SET description = ?, brand = ? WHERE id = ?", (d, b, pid))
+    return added, updated
+
+
+def product_index(conn):
+    """lower(code) -> product id, then lower(barcode) -> product id for codes
+    that are not product codes (the same order as find_product), in two queries."""
+    index = {r["code"].lower(): r["id"] for r in conn.execute("SELECT id, code FROM products").fetchall()}
+    for r in conn.execute("SELECT barcode, product_id FROM barcodes").fetchall():
+        index.setdefault(r["barcode"].lower(), r["product_id"])
+    return index
+
+
+def set_openings(conn, items, date, note="Opening stock", branch=None):
+    """Bulk version of set_opening: items is [(product_id, qty)], last one wins.
+    Products with no other entries at this branch are written in batches; the
+    rest go through set_opening, which checks the ledger stays valid."""
+    branch = branch or DEFAULT_BRANCH
+    bw, ba = where_branch(branch, "")
+    wanted = dict(items)
+    busy = {r[0] for r in conn.execute(
+        f"SELECT DISTINCT product_id FROM movements WHERE type <> 'OPENING'{bw}", ba).fetchall()}
+    simple = [(pid, int(q)) for pid, q in wanted.items() if pid not in busy]
+    ids = [pid for pid, _ in simple]
+    for i in range(0, len(ids), BATCH):   # replace any earlier opening of these products
+        chunk = ids[i:i + BATCH]
+        conn.execute(f"DELETE FROM movements WHERE type = 'OPENING'{bw} AND product_id IN ("
+                     + ",".join("?" * len(chunk)) + ")", ba + chunk)
+    rows = [(pid, q) for pid, q in simple if q > 0]
+    for i in range(0, len(rows), BATCH):
+        chunk = rows[i:i + BATCH]
+        conn.execute("INSERT INTO movements (product_id, date, type, qty, voucher_no, branch, party, note) VALUES "
+                     + ", ".join(["(?, ?, 'OPENING', ?, '', ?, '', ?)"] * len(chunk)),
+                     [v for pid, q in chunk for v in (pid, date, q, branch, note)])
+    for pid, q in wanted.items():
+        if pid in busy:
+            set_opening(conn, pid, date, q, note=note, branch=branch)
+
+
 def product_totals(conn, product_id, branch=None):
     rows = search_products(conn, limit=1, product_id=product_id, branch=branch)
     return rows[0] if rows else None

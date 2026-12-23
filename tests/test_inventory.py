@@ -369,3 +369,36 @@ def test_pack_barcodes_give_product_and_units(client):
     assert client.post("/api/barcodes", json={"barcode": "2PODD-CODE", "product_id": other}).status_code == 200
     r = look("2PODD-CODE")
     assert (r.json["code"], r.json["scan_units"]) == ("28695IN-CP", 2)
+
+
+def test_bulk_import_matches_row_by_row_rules(tmp_path):
+    """The batched imports keep the old per-row results: repeats in a file update
+    the first row, a blank description never wipes a name, brand changes apply,
+    and opening stock finds products by code or barcode."""
+    from inventory import db
+    c = db.migrate(str(tmp_path / "b.db"))   # opens it and creates the tables
+    with db.tx(c):
+        db.upsert_product(c, "A1", "Old name", "Kohler")
+        c.execute("INSERT INTO barcodes (barcode, product_id) VALUES ('SCAN-A1', 1)")
+    with db.tx(c):
+        added, updated = db.upsert_products(c, [
+            ("a1", "", "Jaquar"),          # existing, blank name: keeps "Old name"
+            ("B2", "Basin", "Kohler"),
+            ("b2", "Basin mixer", None),   # repeat in the file: updates B2
+            ("C3", "Cistern", "Kohler"),
+        ])
+    assert (added, updated) == (2, 2)
+    rows = {r["code"]: (r["description"], r["brand"]) for r in c.execute("SELECT * FROM products")}
+    assert rows == {"A1": ("Old name", "Jaquar"), "B2": ("Basin mixer", "Kohler"), "C3": ("Cistern", "Kohler")}
+    idx = db.product_index(c)
+    assert idx["scan-a1"] == idx["a1"] == 1
+    b2 = idx["b2"]
+    with db.tx(c):
+        db.add_movement(c, b2, "2026-04-02", "IN", 3, branch="Kakkanad")
+        db.set_openings(c, [(1, 5), (b2, 2), (1, 7)], "2026-04-01", branch="Kakkanad")
+    assert db.balance(c, 1, branch="Kakkanad") == 7      # last figure wins
+    assert db.balance(c, b2, branch="Kakkanad") == 5     # 2 opening + 3 in, via set_opening
+    with db.tx(c):                                        # setting again replaces it
+        db.set_openings(c, [(1, 4)], "2026-04-01", branch="Kakkanad")
+    assert db.balance(c, 1, branch="Kakkanad") == 4
+    assert db.balance(c, 1, branch="Ernakulam") == 0
