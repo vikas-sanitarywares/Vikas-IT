@@ -86,7 +86,8 @@ export default function ProductPage() {
     );
 
   const detailed = view === "detailed";
-  const colCount = detailed ? 9 : 6;
+  // Simple view: details, date, reason, party, balance b/f, receipts, issues, balance.
+  const colCount = detailed ? 9 : 8;
 
   return (
     <>
@@ -182,6 +183,7 @@ export default function ProductPage() {
                     <span className="text-in">Receipts <b className="tabular">+{L!.total_receipts}</b></span>
                     <span className="text-out">Issues <b className="tabular">−{L!.total_issues}</b></span>
                     <span>Closing balance <b className="tabular">{L!.closing}</b></span>
+                    {L!.closing !== p.balance && <span className="font-medium">Available now <b className="tabular">{p.balance}</b></span>}
                     <span className="no-print ml-auto inline-flex items-center gap-1.5 text-slate-500"><Info className="size-3.5" />Dates only filter this view; stock is not changed</span>
                   </div>
                   <Table>
@@ -203,6 +205,7 @@ export default function ProductPage() {
                             <TH>Party / reference</TH>
                           </>
                         )}
+                        {!detailed && <TH align="right" className="w-28"><HeadTip label="Balance b/f" tip="Stock there was just before this entry" /></TH>}
                         <TH align="right" className="w-24"><HeadTip label="Receipts" tip="Quantity that came in" /></TH>
                         <TH align="right" className="w-24"><HeadTip label="Issues" tip="Quantity that went out" /></TH>
                         <TH align="right" className="w-24"><HeadTip label="Balance" tip="Stock left after this entry" /></TH>
@@ -213,7 +216,7 @@ export default function ProductPage() {
                         <TR className="bg-slate-50/70 text-slate-600 italic">
                           {detailed ? <TD align="right">1</TD> : <TD className="no-print" />}
                           <TD className="tabular">{fmtDate(from)}</TD>
-                          {detailed ? (<><TD /><TD /><TD /><TD className="whitespace-nowrap">Balance b/f</TD></>) : (<><TD>Balance b/f</TD><TD>Stock at the start of the period</TD></>)}
+                          {detailed ? (<><TD /><TD /><TD /><TD className="whitespace-nowrap">Balance b/f</TD></>) : (<><TD>Balance b/f</TD><TD>Stock at the start of the period</TD><TD /></>)}
                           <TD align="right">{detailed && L!.balance_bf ? L!.balance_bf : ""}</TD>
                           <TD />
                           <TD align="right" className="font-semibold not-italic text-slate-900">{L!.balance_bf}</TD>
@@ -226,6 +229,7 @@ export default function ProductPage() {
                         const out = r.type === "OUT";
                         const isOpen = open === r.id;
                         const sno = i + 1 + (showBf ? 1 : 0);
+                        const before = out ? r.balance + r.qty : r.balance - r.qty;   // stock just before this entry
                         return (
                           <React.Fragment key={r.id}>
                             <TR className={cn("cursor-pointer hover:bg-slate-50", isOpen && "bg-slate-50")} onClick={() => setOpen(isOpen ? null : r.id)} aria-expanded={isOpen}>
@@ -250,15 +254,17 @@ export default function ProductPage() {
                                   </TD>
                                 </>
                               )}
-                              <TD align="right" className="font-semibold text-in">{out ? "" : r.qty}</TD>
-                              <TD align="right" className="font-semibold text-out">{out ? r.qty : ""}</TD>
-                              <TD align="right" className={cn("font-semibold", r.balance < 0 && "text-out")}>{r.balance}</TD>
+                              {!detailed && <TD align="right" className={cn("tabular text-slate-500", before < 0 && "text-out")}>{before}</TD>}
+                              <TD align="right" className="font-semibold text-in">{out ? "" : `+${r.qty}`}</TD>
+                              <TD align="right" className="font-semibold text-out">{out ? `−${r.qty}` : ""}</TD>
+                              <TD align="right" className={cn("font-bold text-slate-900", r.balance < 0 && "text-out")}>{r.balance}</TD>
                             </TR>
                             {isOpen && (
                               <tr className="no-print">
                                 <td colSpan={colCount} className="border-b border-slate-200 bg-slate-50 px-4 py-3">
                                   <div className="flex flex-wrap items-center gap-x-7 gap-y-1.5 pl-6 text-[12.5px]">
                                     <Detail k="Reason" v={r.type === "OPENING" ? "Opening stock" : r.reason || "Not specified"} />
+                                    <Detail k="Stock" v={`Balance b/f ${before} ${out ? "−" : "+"} ${r.qty} = Balance ${r.balance}`} />
                                     {r.early && <Detail k="Note" v="Sold before this stock was entered with Stock In" />}
                                     {r.remarks && <Detail k="Remarks" v={r.remarks} />}
                                     {r.party && <Detail k="Party" v={r.party} />}
@@ -278,7 +284,8 @@ export default function ProductPage() {
                     </TBody>
                     <TFoot>
                       <tr>
-                        <TD colSpan={colCount - 3}>Total · closing balance {L!.closing}</TD>
+                        <TD colSpan={colCount - (detailed ? 3 : 4)}>Total · closing balance {L!.closing}</TD>
+                        {!detailed && <TD align="right" className="text-slate-600">{L!.balance_bf}</TD>}
                         <TD align="right" className="text-in">{L!.total_receipts}</TD>
                         <TD align="right" className="text-out">{L!.total_issues}</TD>
                         <TD align="right">{L!.closing}</TD>
