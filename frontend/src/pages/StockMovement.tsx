@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, CalendarDays, Check, ChevronDown, Minus, Plus, ScanBarcode, Settings2, X, Info } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, CalendarDays, Check, ChevronDown, Minus, Plus, ScanBarcode, Search, Settings2, X, Info } from "lucide-react";
 import { toast } from "sonner";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,12 @@ import { beep, cn, fmtDate } from "@/lib/utils";
 /** `details`: the message is about empty required details; it goes once they're filled. */
 type Feedback = { kind: "ok" | "warn" | "err"; text: React.ReactNode; details?: boolean } | null;
 type Result = { ok: boolean; title: string; lines: string[] } | null;
+
+/** Does a scanned line match the list search (code, name or brand; any word order)? */
+function inList(l: Line, q: string) {
+  const hay = `${l.product.code} ${l.product.description ?? ""} ${l.product.brand ?? ""}`.toLowerCase();
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
 
 const COPY = {
   IN: { word: "Stock In", verb: "in", party: "Supplier", icon: ArrowDownToLine, other: { to: "/stock-out", label: "Stock Out", dir: "OUT" as Direction } },
@@ -57,6 +63,31 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
   const date = draft.date || today;
 
   const scanRef = React.useRef<HTMLInputElement>(null);
+  // Typing a name or code in the scan box lists matching products. A barcode
+  // scanner types and presses Enter faster than the list appears, so scans
+  // are unaffected.
+  const [q, setQ] = React.useState("");
+  const [hits, setHits] = React.useState<Product[]>([]);
+  const [hitSel, setHitSel] = React.useState(0);
+  const [hitsOpen, setHitsOpen] = React.useState(false);
+  const [picking, setPicking] = React.useState(false);   // the user moved through the list
+  const searchSeq = React.useRef(0);
+  React.useEffect(() => {
+    const term = q.trim();
+    const my = ++searchSeq.current;
+    if (term.length < 2) { setHits([]); setHitsOpen(false); return; }
+    const t = setTimeout(async () => {
+      try {
+        const rows = await api.search(term, 12);
+        if (my === searchSeq.current) { setHits(rows); setHitSel(0); setPicking(false); setHitsOpen(true); }
+      } catch { /* no list */ }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  // Search inside the scanned list: "is this product already on it?"
+  const [listQ, setListQ] = React.useState("");
+  const clearSearch = () => { searchSeq.current++; setQ(""); setHits([]); setHitsOpen(false); setPicking(false); };
+  const pickHit = (p: Product) => { clearSearch(); enqueue(() => add(p)); focusScan(); };
   const queue = React.useRef<Promise<unknown>>(Promise.resolve());
   const [feedback, setFeedback] = React.useState<Feedback>(null);
   const [result, setResult] = React.useState<Result>(null);
@@ -152,6 +183,13 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
     } finally {
       focusScan();
     }
+    await add(p);
+  }
+
+  /** Put a product on the list (or save it at once in "save each scan" mode). */
+  async function add(p: Product) {
+    setResult(null);
+    setListQ("");   // show the whole list again, so the added row is visible
     const units = Math.max(1, p.scan_units ?? 1);
     const box = units > 1 ? <> · box of {units}</> : null;
     if (autoSave) {
@@ -330,17 +368,42 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
             <input
               ref={scanRef}
               autoFocus
-              aria-label="Scan barcode or type product code"
-              placeholder="Scan barcode or type product code and press Enter"
+              aria-label="Scan a barcode, or search by product name or code"
+              placeholder="Scan a barcode, or type a product name or code to search"
               className="h-full min-w-0 flex-1 bg-transparent text-[16px] placeholder:text-slate-400"
               spellCheck={false}
               autoComplete="off"
-              onKeyDown={(e) => {
+              role="combobox"
+              aria-expanded={hitsOpen}
+              aria-controls="scan-hits"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onBlur={() => setTimeout(() => setHitsOpen(false), 150)}
+              onFocus={() => hits.length && q.trim() && setHitsOpen(true)}
+              onKeyDown={async (e) => {
+                if ((e.key === "ArrowDown" || e.key === "ArrowUp") && hitsOpen && hits.length) {
+                  e.preventDefault();
+                  setPicking(true);
+                  setHitSel((i) => (i + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length);
+                  return;
+                }
+                if (e.key === "Escape") { clearSearch(); return; }
                 if (e.key !== "Enter") return;
                 e.preventDefault();
-                const code = e.currentTarget.value.trim();
-                e.currentTarget.value = "";
-                if (code) enqueue(() => scan(code));
+                const code = q.trim();
+                if (!code) return;
+                if (hitsOpen && picking && hits[hitSel]) return pickHit(hits[hitSel]);
+                if (hitsOpen && hits.length) {
+                  // Typed by hand while the list is showing: an exact code or
+                  // barcode is added; otherwise choose from the list.
+                  const exact = await api.lookup(code).catch(() => null);
+                  if (exact) { clearSearch(); enqueue(() => add(exact)); return; }
+                  setPicking(true);
+                  setFeedback({ kind: "warn", text: <>No product has the exact code <Code>{code}</Code>. Choose one from the list (↑ ↓ then Enter, or click).</> });
+                  return;
+                }
+                clearSearch();
+                enqueue(() => scan(code));
               }}
             />
             <span className="hidden shrink-0 items-center gap-1.5 text-[12px] text-slate-500 sm:inline-flex">
@@ -348,6 +411,34 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
               {saving ? "Saving…" : autoSave ? "Each scan saves at once" : "Ready to scan"}
             </span>
           </div>
+          {hitsOpen && q.trim().length >= 2 && (
+            <div className="relative">
+              <ul id="scan-hits" role="listbox" aria-label="Matching products" className="absolute inset-x-0 top-0 z-30 max-h-80 overflow-auto rounded-md border border-slate-200 bg-white p-1 shadow-lg">
+                {hits.length === 0 && <li className="px-2.5 py-2 text-[13px] text-slate-500">No product matches “{q.trim()}”</li>}
+                {hits.map((p, i) => {
+                  const have = live.get(p.id) ?? p.balance;
+                  const listed = lines.find((l) => l.product.id === p.id);
+                  return (
+                    <li
+                      key={p.id}
+                      role="option"
+                      aria-selected={i === hitSel}
+                      onMouseDown={(e) => { e.preventDefault(); pickHit(p); }}
+                      onMouseMove={() => { if (hitSel !== i || !picking) { setHitSel(i); setPicking(true); } }}
+                      className={cn("flex cursor-pointer items-center gap-3 rounded px-2.5 py-1.5", i === hitSel && "bg-slate-100")}
+                    >
+                      <Code className="w-36 shrink-0 truncate">{p.code}</Code>
+                      <ProductName p={p} className="min-w-0 flex-1 truncate text-[13px]" />
+                      {listed && <Badge tone="blue">on list ×{listed.qty}</Badge>}
+                      <span className={cn("w-24 shrink-0 text-right text-[12px] font-medium tabular", have > 0 ? "text-in" : "text-slate-400")}>
+                        {have > 0 ? `${have} in stock` : "Out of stock"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           <div className="flex min-h-6 flex-wrap items-center gap-2 text-[13px]">
             {feedback && (
               <span role="status" className={cn("inline-flex items-center gap-1.5 font-medium", feedback.kind === "ok" ? "text-in" : feedback.kind === "warn" ? "text-amber-700" : "text-out")}>
@@ -384,8 +475,38 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
           <Card className="min-w-0 flex-[999_1_560px] overflow-hidden">
             <CardHeader
               title="Scanned products"
-              actions={lines.length > 0 && <span className="text-[12.5px] text-slate-500">{lines.length} product{lines.length === 1 ? "" : "s"} · {units} unit{units === 1 ? "" : "s"}</span>}
+              actions={lines.length > 0 && (
+                <div className="flex items-center gap-3">
+                  <span className="text-[12.5px] text-slate-500">{lines.length} product{lines.length === 1 ? "" : "s"} · {units} unit{units === 1 ? "" : "s"}</span>
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
+                    <Input
+                      value={listQ}
+                      onChange={(e) => setListQ(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Escape") { setListQ(""); focusScan(); } }}
+                      placeholder="Search this list"
+                      aria-label="Search the scanned products"
+                      className="h-7.5 w-52 pl-7 pr-7"
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                    {listQ && (
+                      <button type="button" aria-label="Clear the list search" className="absolute right-1.5 top-1/2 grid size-5 -translate-y-1/2 cursor-pointer place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={() => { setListQ(""); focusScan(); }}>
+                        <X className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             />
+            {lines.length > 0 && listQ.trim() && (() => {
+              const n = lines.filter((l) => inList(l, listQ)).length;
+              return (
+                <div className={cn("border-b px-4 py-2 text-[13px] font-medium", n ? "border-in-line bg-in-soft text-in" : "border-amber-200 bg-amber-50 text-amber-800")} role="status">
+                  {n ? <>Yes, on the list: {n} matching product{n === 1 ? "" : "s"} shown below.</> : <>Not on the list. No scanned product matches “{listQ.trim()}”.</>}
+                </div>
+              );
+            })()}
             {lines.length === 0 ? (
               <EmptyState icon={ScanBarcode} title="Nothing scanned yet">
                 Scan a barcode to start. Scanning the same product again adds 1 to its quantity. A box barcode like 2P… adds the 2 in the box.
@@ -404,6 +525,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                 </THead>
                 <TBody>
                   {lines.map((l, i) => {
+                    if (listQ.trim() && !inList(l, listQ)) return null;
                     const have = available(l);
                     const after = have + sign * (l.qty || 0);
                     const over = dir === "OUT" && l.qty > have;
