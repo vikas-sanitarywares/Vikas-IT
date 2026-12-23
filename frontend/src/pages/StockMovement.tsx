@@ -480,16 +480,21 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
             {overStock.length > 0 && (
               <>
                 <Callout tone="error">{overStock.length} item{overStock.length > 1 ? "s ask" : " asks"} for more than the register shows in stock.</Callout>
-                <Button variant="outline" className="h-auto w-full whitespace-normal border-amber-300 bg-amber-50 py-2 text-amber-900 hover:bg-amber-100" disabled={saving || badQty || !reason || missing.length > 0} onClick={() => setEarlyAsk(true)}>
-                  Sell anyway: stock has arrived but isn't entered yet
-                </Button>
+                <div className="flex flex-col gap-1.5">
+                  <Button size="lg" className="h-11 w-full bg-amber-600 text-white shadow-xs hover:bg-amber-700 disabled:bg-slate-300 disabled:text-slate-600" disabled={saving || badQty || !reason || missing.length > 0} onClick={() => setEarlyAsk(true)}>
+                    <AlertTriangle className="size-4.5" />{saving ? "Saving…" : `Sell anyway${units ? ` (${units})` : ""}`}
+                  </Button>
+                  <p className="text-center text-[12px] leading-snug text-slate-600">Use this only if the stock has arrived but isn't entered yet. Otherwise lower the quantity.</p>
+                </div>
               </>
             )}
             {badQty && <Callout tone="error">Every quantity must be at least 1.</Callout>}
             {lines.length > 0 && missing.length > 0 && <Callout tone="warn">Fill in {missing.join(" and ")} to confirm.</Callout>}
-            <Button variant={tone} size="lg" className="h-11 w-full" disabled={blocked} onClick={() => enqueue(confirm)}>
-              <Check className="size-4.5" />{saving ? "Saving…" : `Confirm ${copy.word}${units ? ` (${units})` : ""}`}
-            </Button>
+            {overStock.length === 0 && (
+              <Button variant={tone} size="lg" className="h-11 w-full" disabled={blocked} onClick={() => enqueue(confirm)}>
+                <Check className="size-4.5" />{saving ? "Saving…" : `Confirm ${copy.word}${units ? ` (${units})` : ""}`}
+              </Button>
+            )}
             {lines.length > 0 && (
               <Button variant="ghost" size="sm" className="self-center text-slate-500" onClick={() => setClearAsk(true)}>
                 Clear list
@@ -523,7 +528,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
             <p className="flex items-center justify-center gap-1.5 text-center text-[12px] text-slate-500">
               <Info className="size-3.5 shrink-0" />Stock changes only when you confirm
             </p>
-            <p className="-mt-1.5 text-center text-[12px] text-slate-500">Shortcut: <Kbd>F2</Kbd></p>
+            {overStock.length === 0 && <p className="-mt-1.5 text-center text-[12px] text-slate-500">Shortcut: <Kbd>F2</Kbd></p>}
           </Card>
         </div>
       </PageBody>
