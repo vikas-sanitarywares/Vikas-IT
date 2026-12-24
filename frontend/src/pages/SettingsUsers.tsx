@@ -171,8 +171,8 @@ export function Users() {
                 <TR key={u.id} className={u.active ? "" : "text-slate-400"}>
                   <TD className="font-medium">{u.name}{u.id === me.id && <Badge className="ml-2">You</Badge>}</TD>
                   <TD className="font-mono text-[12px]">{u.username}</TD>
-                  <TD>{u.role === "admin" ? <Badge tone="blue">Admin</Badge> : <Badge>Staff</Badge>}</TD>
-                  <TD className={u.role === "admin" ? "text-slate-500" : "font-medium"}>{u.role === "admin" ? "All branches" : u.branch || "Not set"}</TD>
+                  <TD>{u.role === "admin" ? <Badge tone="blue">Admin</Badge> : u.role === "viewer" ? <Badge tone="amber">View only</Badge> : <Badge>Staff</Badge>}</TD>
+                  <TD className={u.role !== "staff" && !u.branch ? "text-slate-500" : "font-medium"}>{u.role !== "staff" && !u.branch ? "All branches" : u.branch || "Not set"}</TD>
                   <TD>{u.active ? (u.sessions > 0 ? <Badge tone="in">Signed in{u.sessions > 1 ? ` ×${u.sessions}` : ""}</Badge> : <span className="text-slate-500">Signed out</span>) : <Badge tone="amber">Switched off</Badge>}</TD>
                   <TD className="tabular text-slate-600">{when(u.last_seen)}</TD>
                   <TD align="right"><Button variant="ghost" size="sm" onClick={() => setEditing(u)}>Edit</Button></TD>
@@ -197,18 +197,18 @@ export function Users() {
   );
 }
 
-const ROLE_OPTIONS = [{ value: "staff", label: "Staff" }, { value: "admin", label: "Admin" }];
+const ROLE_OPTIONS = [{ value: "staff", label: "Staff" }, { value: "viewer", label: "View only" }, { value: "admin", label: "Admin" }];
 
-/** Staff work in one branch; admins in all of them. */
+/** Staff work in one branch; admins in all of them; view only sees all, or one. */
 function BranchField({ role, value, onChange, disabled }: { role: Role; value: string; onChange: (b: string) => void; disabled?: boolean }) {
   const { branches } = useAuth();
   return (
-    <Field label="Branch" hint={role === "staff" ? "They only see and record this branch's stock." : undefined}>
+    <Field label="Branch" hint={role === "staff" ? "They only see and record this branch's stock." : role === "viewer" ? "Can only look at products and stock. Safe to share; only an admin can change its password." : undefined}>
       {role === "admin" ? (
         <div className="flex h-8.5 items-center text-[13px] text-slate-500">All branches (admins choose)</div>
       ) : (
         <Select ariaLabel="Branch" value={value} onValueChange={onChange}
-          options={[...(value ? [] : [{ value: "", label: "Choose a branch…" }]), ...branches.map((b) => ({ value: b, label: b }))]} className={disabled ? "pointer-events-none opacity-50" : ""} />
+          options={[...(role === "viewer" ? [{ value: "", label: "All branches" }] : value ? [] : [{ value: "", label: "Choose a branch…" }]), ...branches.map((b) => ({ value: b, label: b }))]} className={disabled ? "pointer-events-none opacity-50" : ""} />
       )}
     </Field>
   );
@@ -228,7 +228,7 @@ function AddUserDialog({ open, onOpenChange, onSaved }: { open: boolean; onOpenC
     setBusy(true);
     setError("");
     try {
-      await api.addUser({ name, username: username.trim(), password, role, branch: role === "staff" ? branch : "" });
+      await api.addUser({ name, username: username.trim(), password, role, branch: role === "admin" ? "" : branch });
       toast.success(`Added ${username.trim()}`);
       onOpenChange(false);
       onSaved();
@@ -240,7 +240,7 @@ function AddUserDialog({ open, onOpenChange, onSaved }: { open: boolean; onOpenC
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Add user" description="Give them the username and password; they can change the password after signing in.">
+      <DialogContent title="Add user" description={role === "viewer" ? "One login that everyone can share. Give them the username and password." : "Give them the username and password; they can change the password after signing in."}>
         <form onSubmit={save}>
           <DialogBody>
             <div className="grid grid-cols-2 gap-3">
@@ -282,7 +282,7 @@ function EditUserDialog({ user, isSelf, onClose, onSaved }: { user: UserRow | nu
       await api.updateUser(user.id, {
         name,
         role: role !== user.role ? role : undefined,
-        branch: role === "staff" && branch !== user.branch ? branch : undefined,
+        branch: role !== "admin" && branch !== user.branch ? branch : undefined,
         active: active !== user.active ? active : undefined,
         password: password || undefined,
       });
@@ -295,7 +295,7 @@ function EditUserDialog({ user, isSelf, onClose, onSaved }: { user: UserRow | nu
       setBusy(false);
     }
   };
-  const moved = user.role === "staff" && role === "staff" && branch !== user.branch;
+  const moved = role === user.role ? role !== "admin" && branch !== user.branch : role === "viewer" || user.role === "viewer";
   const signsOut = (!active && user.active) || !!password || moved;
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>

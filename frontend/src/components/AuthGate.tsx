@@ -11,6 +11,8 @@ import { Callout, ErrorState, Field, Input, Loading } from "./ui/primitives";
 interface AuthValue {
   me: Me;
   isAdmin: boolean;
+  /** View-only login: products and stock, nothing else. */
+  isViewer: boolean;
   /** The branch every screen shows and records. Staff: their own, always.
    *  Admin: the one picked in the sidebar, or "" for all branches (view only). */
   branch: string;
@@ -39,7 +41,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const setChosen = useBranchStore((s) => s.setBranch);
   const branches = status.data?.branches ?? [];
   const user = status.data?.user;
-  const branch = !user ? "" : user.role === "staff" ? user.branch
+  const branch = !user ? "" : user.role !== "admin" && (user.role === "staff" || user.branch) ? user.branch
     : branches.find((b) => b.toLowerCase() === chosen.toLowerCase()) ?? "";
 
   // Scan lists belong to one branch. If the branch changes (an admin switches,
@@ -81,10 +83,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     return {
       me,
       isAdmin: me.role === "admin",
+      isViewer: me.role === "viewer",
       branch,
       branches,
       switchBranch: (b: string) => {
-        if (me.role !== "admin") return;
+        if (me.role === "staff" || (me.role === "viewer" && me.branch)) return;
         setChosen(b);
         // Every number on screen belongs to a branch: load them all again.
         qc.resetQueries({ predicate: (q) => q.queryKey[0] !== "auth" });

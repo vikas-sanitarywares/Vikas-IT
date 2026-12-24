@@ -33,7 +33,7 @@ const HeadTip = ({ label, tip, right }: { label: string; tip: string; right?: bo
 
 export default function ProductPage() {
   const id = Number(useParams().id);
-  const { isAdmin } = useAuth();
+  const { isAdmin, isViewer } = useAuth();
   const config = useConfig();
   const product = useProduct(id);
   const refresh = useRefreshStock();
@@ -53,7 +53,7 @@ export default function ProductPage() {
   const ledger = useQuery({
     queryKey: ["ledger", id, from, to, show],
     queryFn: () => api.ledger(id, from, to, show),
-    enabled: id > 0 && !!today && !badRange,
+    enabled: id > 0 && !!today && !badRange && !isViewer,
   });
   const [open, setOpen] = React.useState<number | null>(null);
   const [del, setDel] = React.useState<Row | null>(null);
@@ -108,7 +108,7 @@ export default function ProductPage() {
     <>
       <PageHeader
         crumbs={[{ label: "Inventory", to: "/inventory" }, { label: p ? <ProductName p={p} /> : "…" }]}
-        actions={p && (
+        actions={p && !isViewer && (
           <>
             <Button variant="outline" size="sm" asChild><Link to="/stock-in"><ArrowDownToLine className="text-in" />Stock In</Link></Button>
             <Button variant="outline" size="sm" asChild><Link to="/stock-out"><ArrowUpFromLine className="text-out" />Stock Out</Link></Button>
@@ -136,7 +136,7 @@ export default function ProductPage() {
                 </div>
               </div>
               <div className="no-print flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil />Edit product details</Button>
+                {!isViewer && <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil />Edit product details</Button>}
                 {canDeleteProduct && <Button variant="outline" size="sm" className="text-out hover:bg-out-soft hover:text-out" onClick={() => setAskDeleteProduct(true)}><Trash2 />Delete product</Button>}
               </div>
             </div>
@@ -181,7 +181,7 @@ export default function ProductPage() {
               </Card>
             )}
 
-            <Card className="print-plain overflow-hidden">
+            {!isViewer && <Card className="print-plain overflow-hidden">
               <CardHeader
                 title="Stock ledger"
                 actions={
@@ -343,7 +343,7 @@ export default function ProductPage() {
                   </Table>
                 </>
               )}
-            </Card>
+            </Card>}
           </>
         )}
       </PageBody>

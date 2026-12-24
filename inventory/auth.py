@@ -10,6 +10,10 @@ Two new tables only (users, sessions); the stock tables are not touched.
 - Roles: 'admin' can do everything; 'staff' can scan stock in / out, look
   things up and link barcodes, but not import, change opening stock, delete
   entries or manage users.
+- 'viewer' (view only) can only look at products and stock: one login that can
+  be shared. Kept as a 'staff' row plus a row in view_only, so the users table
+  is unchanged. It sees all branches, or one if the admin sets one. It can't
+  change its password or see sessions, as that would affect everyone using it.
 - Branches: each staff account belongs to one branch and only ever sees and
   records that branch's stock. An admin picks the branch to work in (sent as
   the X-Branch header; none = all branches together, view only).
@@ -18,6 +22,7 @@ import datetime as dt
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import threading
 import time
@@ -49,6 +54,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     ip         TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS view_only (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
+);
 """
 
 
@@ -83,6 +91,13 @@ ADMIN_ONLY = [
     ("DELETE", "/api/branches/"), ("POST", "/api/movements/delete"), ("POST", "/api/products/delete"),
     ("DELETE", "/api/stock-counts/"),
 ]
+# A view-only account may use nothing but these (method, whole path).
+VIEWER_MAY = [
+    ("GET", r"/api/config"), ("GET", r"/api/products"), ("GET", r"/api/products/\d+"),
+    ("GET", r"/api/lookup"), ("POST", r"/api/auth/logout"),
+]
+ROLES = ("admin", "staff", "viewer")
+IS_VIEWER = "EXISTS (SELECT 1 FROM view_only v WHERE v.user_id = u.id) AS is_viewer"
 DUMMY_HASH = generate_password_hash("not-a-real-password")
 PUBLIC = {"/api/auth/status", "/api/auth/login", "/api/auth/setup"}
 
@@ -114,17 +129,31 @@ def user_count(conn):
     return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
 
 
+def with_role(row):
+    """A users row read together with IS_VIEWER, with its real role filled in."""
+    d = dict(row)
+    if d.pop("is_viewer"):
+        d["role"] = "viewer"
+    return d
+
+
+def _set_viewer(conn, user_id, viewer):
+    conn.execute("DELETE FROM view_only WHERE user_id = ?", (user_id,))
+    if viewer:
+        conn.execute("INSERT INTO view_only (user_id) VALUES (?)", (user_id,))
+
+
 def public_user(row):
     return {k: row[k] for k in ("id", "username", "name", "role")} | {
-        "active": bool(row["active"]), "branch": row["branch"] if row["role"] == "staff" else ""}
+        "active": bool(row["active"]), "branch": row["branch"] if row["role"] != "admin" else ""}
 
 
 def _staff_branch(role, branch):
-    if role != "staff":
-        return ""
+    if role == "admin" or (role == "viewer" and not (branch or "").strip()):
+        return ""   # all branches
     b = known_branch(branch)
     if b is None:
-        raise AuthError("Choose the branch this staff member works in")
+        raise AuthError("Choose the branch this account is for")
     return b
 
 
@@ -132,15 +161,17 @@ def create_user(conn, username, name, password, role="staff", branch=""):
     username = (username or "").strip()
     if not username:
         raise AuthError("Enter a username")
-    if role not in ("admin", "staff"):
-        raise AuthError("Role must be admin or staff")
+    if role not in ROLES:
+        raise AuthError("Role must be admin, staff or view only")
     branch = _staff_branch(role, branch)
     check_password(password)
     if conn.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", (username,)).fetchone():
         raise AuthError(f"The username {username} is already taken")
     cur = conn.execute(
         "INSERT INTO users (username, name, password_hash, role, branch) VALUES (?,?,?,?,?)",
-        (username, (name or "").strip() or username, generate_password_hash(password), role, branch))
+        (username, (name or "").strip() or username, generate_password_hash(password),
+         "staff" if role == "viewer" else role, branch))
+    _set_viewer(conn, cur.lastrowid, role == "viewer")
     return cur.lastrowid
 
 
@@ -151,23 +182,27 @@ def _other_active_admins(conn, user_id):
 
 
 def update_user(conn, user_id, name=None, role=None, active=None, password=None, branch=None):
-    u = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    u = conn.execute(f"SELECT u.*, {IS_VIEWER} FROM users u WHERE u.id = ?", (user_id,)).fetchone()
     if u is None:
         raise AuthError("User not found")
+    u = with_role(u)
     losing_admin = u["role"] == "admin" and u["active"] and (
         (role is not None and role != "admin") or (active is not None and not active))
     if losing_admin and _other_active_admins(conn, user_id) == 0:
         raise AuthError("Keep at least one active admin, or nobody can manage users")
-    if role is not None and role not in ("admin", "staff"):
-        raise AuthError("Role must be admin or staff")
+    if role is not None and role not in ROLES:
+        raise AuthError("Role must be admin, staff or view only")
     if name is not None:
         conn.execute("UPDATE users SET name = ? WHERE id = ?", (name.strip() or u["username"], user_id))
     new_role = role if role is not None else u["role"]
     if role is not None or branch is not None:
         new_branch = _staff_branch(new_role, branch if branch is not None else u["branch"])
-        if new_role == "staff" and new_branch != u["branch"] and u["role"] == "staff":
-            end_sessions(conn, user_id)  # moved to another branch: start afresh there
-        conn.execute("UPDATE users SET role = ?, branch = ? WHERE id = ?", (new_role, new_branch, user_id))
+        if (new_role != u["role"] and "viewer" in (new_role, u["role"])) or (
+                new_role == u["role"] != "admin" and new_branch != u["branch"]):
+            end_sessions(conn, user_id)  # other branch or other screens: start afresh there
+        conn.execute("UPDATE users SET role = ?, branch = ? WHERE id = ?",
+                     ("staff" if new_role == "viewer" else new_role, new_branch, user_id))
+        _set_viewer(conn, user_id, new_role == "viewer")
     if active is not None:
         conn.execute("UPDATE users SET active = ? WHERE id = ?", (1 if active else 0, user_id))
         if not active:
@@ -196,7 +231,7 @@ def session_for(conn, token):
     if not token:
         return None
     row = conn.execute(
-        "SELECT s.id AS sid, s.last_seen, s.expires_at, u.* FROM sessions s "
+        f"SELECT s.id AS sid, s.last_seen, s.expires_at, u.*, {IS_VIEWER} FROM sessions s "
         "JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?", (_hash(token),)).fetchone()
     if row is None:
         return None
@@ -211,7 +246,7 @@ def session_for(conn, token):
     if t - dt.datetime.fromisoformat(row["last_seen"]) >= dt.timedelta(minutes=1):
         conn.execute("UPDATE sessions SET last_seen = ? WHERE id = ?", (_ts(t), row["sid"]))
         conn.commit()
-    return row
+    return with_role(row)
 
 
 def end_sessions(conn, user_id, except_id=None):
@@ -225,13 +260,13 @@ def list_sessions(conn, user_id=None):
     t = now()
     conn.execute("DELETE FROM sessions WHERE expires_at <= ? OR last_seen <= ?",
                  (_ts(t), _ts(t - IDLE)))
-    sql = ("SELECT s.id, s.user_id, u.username, u.name, u.role, u.branch, s.created_at, s.last_seen, s.user_agent, s.ip "
-           "FROM sessions s JOIN users u ON u.id = s.user_id")
+    sql = ("SELECT s.id, s.user_id, u.username, u.name, u.role, u.branch, s.created_at, s.last_seen, s.user_agent, s.ip, "
+           f"{IS_VIEWER} FROM sessions s JOIN users u ON u.id = s.user_id")
     args = []
     if user_id is not None:
         sql += " WHERE s.user_id = ?"
         args.append(user_id)
-    return [dict(r) for r in conn.execute(sql + " ORDER BY s.last_seen DESC", args)]
+    return [with_role(r) for r in conn.execute(sql + " ORDER BY s.last_seen DESC", args)]
 
 
 # ------------------------------------------------------- sign-in throttling
@@ -293,11 +328,14 @@ def register(app, conn, shop="", place=""):
         if row is None:
             return jsonify(error="Please sign in", signed_out=True), 401
         g.user, g.session_id = row, row["sid"]
+        if row["role"] == "viewer" and not any(
+                request.method == m and re.fullmatch(p, path) for m, p in VIEWER_MAY):
+            return jsonify(error="This login can only view products and stock"), 403
         if row["role"] != "admin" and any(
                 request.method == m and path.startswith(p) for m, p in ADMIN_ONLY):
             return jsonify(error="Only an admin can do this"), 403
         # Which branch's stock this request sees. Staff: always their own.
-        if row["role"] == "staff":
+        if row["role"] == "staff" or (row["role"] == "viewer" and row["branch"]):
             g.branch = known_branch(row["branch"])
             if g.branch is None and not path.startswith("/api/auth/"):
                 return jsonify(error="Your account has no branch. Ask an admin to set it."), 403
@@ -427,10 +465,10 @@ def register(app, conn, shop="", place=""):
     def users():
         c = conn()
         rows = c.execute(
-            "SELECT u.*, (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS sessions, "
+            f"SELECT u.*, {IS_VIEWER}, (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS sessions, "
             "(SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS last_seen "
             "FROM users u ORDER BY u.active DESC, u.name COLLATE NOCASE").fetchall()
-        return jsonify([public_user(r) | {"sessions": r["sessions"], "last_seen": r["last_seen"],
+        return jsonify([public_user(with_role(r)) | {"sessions": r["sessions"], "last_seen": r["last_seen"],
                                           "created_at": r["created_at"]} for r in rows])
 
     @app.post("/api/users")
@@ -445,7 +483,7 @@ def register(app, conn, shop="", place=""):
     def edit_user(uid):
         b = body()
         c = conn()
-        if uid == current()["id"] and (b.get("active") is False or b.get("role") == "staff"):
+        if uid == current()["id"] and (b.get("active") is False or b.get("role") in ("staff", "viewer")):
             raise AuthError("You can't switch off or demote your own account")
         with_tx(c, lambda: update_user(c, uid, b.get("name"), b.get("role"), b.get("active"),
                                        b.get("password"), b.get("branch")))

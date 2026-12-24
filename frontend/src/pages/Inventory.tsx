@@ -60,7 +60,7 @@ export default function Inventory() {
   const [adding, setAdding] = React.useState(false);
 
   // Admin: delete products that have no stock entries (a wrong code added by mistake).
-  const { isAdmin } = useAuth();
+  const { isAdmin, isViewer } = useAuth();
   const refresh = useRefreshStock();
   const used = useQuery({ queryKey: ["products", "with-entries"], queryFn: api.productsWithEntries, enabled: isAdmin });
   const usedSet = React.useMemo(() => new Set(used.data ?? []), [used.data]);
@@ -120,13 +120,13 @@ export default function Inventory() {
         ) : (
           <span className="inline-flex items-center gap-2">
             <span className="italic text-slate-400">No description</span>
-            <button
+            {!isViewer && <button
               type="button"
               className="cursor-pointer rounded-full border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-600 hover:bg-slate-50"
               onClick={(e) => { e.stopPropagation(); setEditing(p); }}
             >
               Add name
-            </button>
+            </button>}
           </span>
         );
       case "code": return <Code>{p.code}</Code>;
@@ -141,7 +141,7 @@ export default function Inventory() {
 
   return (
     <>
-      <PageHeader crumbs={[{ label: "Inventory" }]} actions={<Button onClick={() => setAdding(true)}><Plus />Add product</Button>} />
+      <PageHeader crumbs={[{ label: "Inventory" }]} actions={!isViewer && <Button onClick={() => setAdding(true)}><Plus />Add product</Button>} />
       <PageBody>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[280px] flex-1">
@@ -221,7 +221,7 @@ export default function Inventory() {
                         </TH>
                       );
                     })}
-                    <TH className="w-12"><span className="sr-only">Edit</span></TH>
+                    {!isViewer && <TH className="w-12"><span className="sr-only">Edit</span></TH>}
                   </tr>
                 </thead>
                 <tbody className="[&>tr:last-child>td]:border-b-0">
@@ -237,10 +237,10 @@ export default function Inventory() {
                         </TD>
                       )}
                       {cols.map((c) => <TD key={c.id} align={c.right ? "right" : "left"}>{cell(p, c.id)}</TD>)}
-                      <TD align="right">
+                      {!isViewer && <TD align="right">
                         <Button variant="ghost" size="icon-sm" aria-label={`Edit details of ${p.code}`} title="Edit product details"
                           onClick={(e) => { e.stopPropagation(); setEditing(p); }}><Pencil /></Button>
-                      </TD>
+                      </TD>}
                     </tr>
                   ))}
                 </tbody>

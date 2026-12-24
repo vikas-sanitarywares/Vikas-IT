@@ -74,6 +74,10 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
 
+CREATE TABLE IF NOT EXISTS view_only (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS branches (
     id         BIGSERIAL PRIMARY KEY,
     name       TEXT NOT NULL,
@@ -129,7 +133,7 @@ CREATE INDEX IF NOT EXISTS ix_count_items_movement ON stock_count_items (movemen
 -- as the owner, which this does not limit.
 DO $$ DECLARE t regclass; BEGIN
     FOR t IN SELECT oid FROM pg_class WHERE NOT relrowsecurity AND oid IN
-        ('stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass) LOOP
+        ('stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass, 'view_only'::regclass) LOOP
         EXECUTE 'ALTER TABLE ' || t || ' ENABLE ROW LEVEL SECURITY';
     END LOOP;
 END $$;

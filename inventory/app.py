@@ -166,7 +166,7 @@ def create_app(db_path=None):
         out = dict(db.product_totals(conn(), pid, branch()))
         out["barcodes"] = [r[0] for r in conn().execute(
             "SELECT barcode FROM barcodes WHERE product_id = ?", (pid,))]
-        if branch() is None:   # an admin viewing all branches (staff always have one)
+        if branch() is None:   # viewing all branches (staff always have one)
             out["by_branch"] = db.stock_by_branch(conn(), pid)
         return jsonify(out)
 

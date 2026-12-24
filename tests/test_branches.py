@@ -247,3 +247,48 @@ def test_five_branches_with_one_products_stock_in_each(app, admin):
     assert k.get(f"/api/stock-counts/{r.json['id']}").status_code == 404
     assert g.delete(f"/api/stock-counts/{r.json['id']}").status_code == 403
     assert admin.delete(f"/api/stock-counts/{r.json['id']}").status_code == 200
+
+
+def test_view_only_login(app, admin):
+    move(staff(app, admin, "kavya", "Kakkanad"), "IN", 4)
+    move(staff(app, admin, "eby", "Ernakulam"), "IN", 3)
+    def add(username, branch=""):
+        assert admin.post("/api/users", json={"username": username, "password": STAFF_PW, "role": "viewer",
+                                              "branch": branch}).status_code == 201
+        c = app.test_client()
+        r = c.post("/api/auth/login", json={"username": username, "password": STAFF_PW})
+        assert r.json["user"]["role"] == "viewer"
+        return c
+    v = add("view")
+    assert v.get("/api/products").json[0]["balance"] == 7
+    p = v.get("/api/products/1").json
+    assert p["balance"] == 7 and {b["branch"]: b["balance"] for b in p["by_branch"]} == {"Kakkanad": 4, "Ernakulam": 3}
+    assert v.get("/api/products", headers={"X-Branch": "Ernakulam"}).json[0]["balance"] == 3
+    assert v.get("/api/lookup?code=882IN-NA").status_code == 200
+    # Every other route of the app is refused, reading or writing.
+    allowed = {("GET", "/api/config"), ("GET", "/api/products"), ("GET", "/api/products/1"), ("GET", "/api/lookup"),
+               ("POST", "/api/auth/logout"), ("GET", "/api/auth/status"), ("POST", "/api/auth/login"), ("POST", "/api/auth/setup")}
+    tried = 0
+    for rule in app.url_map.iter_rules():
+        path = rule.rule
+        for a in rule.arguments:
+            path = path.replace(f"<int:{a}>", "1").replace(f"<path:{a}>", "x").replace(f"<{a}>", "x")
+        for m in rule.methods - {"HEAD", "OPTIONS"}:
+            if path.startswith("/api/") and (m, path) not in allowed:
+                assert v.open(path, method=m, json={}).status_code == 403, (m, path)
+                tried += 1
+    assert tried > 40
+    # Limited to one branch: only that one, whatever is asked.
+    one = add("viewkkd", "Kakkanad")
+    r = one.get("/api/products/1", headers={"X-Branch": "Ernakulam"}).json
+    assert r["balance"] == 4 and "by_branch" not in r
+    # Listed as view only; changing the role signs it out and takes effect.
+    users = {u["username"]: u for u in admin.get("/api/users").json}
+    assert users["view"]["role"] == "viewer" and users["kavya"]["role"] == "staff"
+    url = f"/api/users/{users['viewkkd']['id']}"
+    assert admin.patch(url, json={"password": "another-pass"}).status_code == 200
+    assert {u["username"]: u["role"] for u in admin.get("/api/users").json}["viewkkd"] == "viewer"
+    assert admin.patch(url, json={"role": "staff"}).status_code == 200
+    assert one.get("/api/products").status_code == 401
+    assert admin.patch(f"/api/users/{users['kavya']['id']}", json={"role": "viewer", "branch": ""}).status_code == 200
+    assert {u["username"]: (u["role"], u["branch"]) for u in admin.get("/api/users").json}["kavya"] == ("viewer", "")

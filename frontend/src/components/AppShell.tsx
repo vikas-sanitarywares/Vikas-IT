@@ -1,5 +1,5 @@
 import * as React from "react";
-import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
+import { Navigate, NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowDownToLine, ArrowUpFromLine, Check, ClipboardCheck, ClipboardList, ChevronRight, ChevronsUpDown, History, KeyRound, LayoutDashboard, Layers, LogOut, MapPin, Package, Settings, AlertTriangle, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useConfig } from "@/lib/queries";
@@ -27,6 +27,8 @@ const NAV = [
 function Sidebar() {
   const config = useConfig();
   const drafts = useMovementStore((s) => s.drafts);
+  const { isViewer } = useAuth();
+  const nav = isViewer ? [{ title: "Main", items: NAV[0].items.filter((i) => i.to === "/inventory") }] : NAV;
   return (
     <aside className="no-print sticky top-0 flex h-screen w-[232px] shrink-0 flex-col gap-5 border-r border-slate-200 bg-white px-2.5 py-3.5">
       <Link to="/" className="flex items-center gap-2.5 rounded-md px-1.5 py-1">
@@ -37,7 +39,7 @@ function Sidebar() {
         </div>
       </Link>
       <BranchSwitch />
-      {NAV.map((g) => (
+      {nav.map((g) => (
         <nav key={g.title} className="flex flex-col gap-0.5" aria-label={g.title}>
           <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{g.title}</div>
           {g.items.map((it) => {
@@ -73,7 +75,7 @@ function Sidebar() {
 
 /** Which branch the screens show. Staff see their own branch, fixed; an admin can switch. */
 function BranchSwitch() {
-  const { isAdmin, branch, branches, switchBranch } = useAuth();
+  const { me, isAdmin, isViewer, branch, branches, switchBranch } = useAuth();
   const pending = useMovementStore((s) => s.drafts.IN.lines.length + s.drafts.OUT.lines.length);
   const [ask, setAsk] = React.useState<string | null>(null);
   const label = branch || "All branches";
@@ -85,9 +87,9 @@ function BranchSwitch() {
       <span className="block truncate text-[13px] font-semibold">{label}</span>
     </span>
   );
-  if (!isAdmin)
+  if (!isAdmin && (!isViewer || me.branch))
     return (
-      <div className={box} title="Your account works in this branch only">
+      <div className={box} title="Your account sees this branch only">
         <MapPin className="size-4 shrink-0 text-slate-500" />{text}
       </div>
     );
@@ -102,7 +104,7 @@ function BranchSwitch() {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-[208px]">
-          <DropdownMenuLabel>Work in branch</DropdownMenuLabel>
+          <DropdownMenuLabel>{isViewer ? "Show branch" : "Work in branch"}</DropdownMenuLabel>
           {branches.map((b) => (
             <DropdownMenuItem key={b} onSelect={() => pick(b)}>
               <MapPin />{b}{b === branch && <Check className="ml-auto" />}
@@ -110,7 +112,7 @@ function BranchSwitch() {
           ))}
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => pick("")}>
-            <Layers />All branches<span className="text-[11px] text-slate-500">view only</span>{!branch && <Check className="ml-auto" />}
+            <Layers />All branches{!isViewer && <span className="text-[11px] text-slate-500">view only</span>}{!branch && <Check className="ml-auto" />}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -123,7 +125,7 @@ function BranchSwitch() {
 }
 
 function UserMenu() {
-  const { me, isAdmin, signOut } = useAuth();
+  const { me, isAdmin, isViewer, signOut } = useAuth();
   const navigate = useNavigate();
   const pending = useMovementStore((s) => s.drafts.IN.lines.length + s.drafts.OUT.lines.length);
   const [ask, setAsk] = React.useState(false);
@@ -136,15 +138,15 @@ function UserMenu() {
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-slate-200 text-[12px] font-semibold text-slate-700">{initials}</span>
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block truncate text-[13px] font-medium">{me.name || me.username}</span>
-              <span className="block truncate text-[12px] text-slate-500">{isAdmin ? "Admin" : `Staff · ${me.branch}`}</span>
+              <span className="block truncate text-[12px] text-slate-500">{isAdmin ? "Admin" : isViewer ? "View only" : `Staff · ${me.branch}`}</span>
             </span>
             <ChevronsUpDown className="size-3.5 text-slate-400" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="w-[208px]">
           <DropdownMenuLabel>Signed in as {me.username}</DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => navigate("/settings/account")}><KeyRound />Password and sessions</DropdownMenuItem>
-          <DropdownMenuSeparator />
+          {!isViewer && <><DropdownMenuItem onSelect={() => navigate("/settings/account")}><KeyRound />Password and sessions</DropdownMenuItem>
+          <DropdownMenuSeparator /></>}
           <DropdownMenuItem onSelect={() => (pending ? setAsk(true) : signOut())}><LogOut />Sign out</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -175,12 +177,16 @@ function ServerBanner() {
 }
 
 export function AppShell() {
+  const { isViewer } = useAuth();
+  const { pathname } = useLocation();
+  // A view-only login has the product list and product pages; the server refuses the rest.
+  const allowed = !isViewer || pathname === "/inventory" || pathname.startsWith("/inventory/");
   return (
     <div className="flex min-h-screen">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <ServerBanner />
-        <Outlet />
+        {allowed ? <Outlet /> : <Navigate to="/inventory" replace />}
       </div>
     </div>
   );

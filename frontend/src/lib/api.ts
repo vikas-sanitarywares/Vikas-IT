@@ -100,7 +100,8 @@ export interface BarcodeLink {
   description: string;
 }
 
-export type Role = "admin" | "staff";
+/** viewer = view only: a login that can only look at products and stock. */
+export type Role = "admin" | "staff" | "viewer";
 
 export interface Me {
   id: number;
