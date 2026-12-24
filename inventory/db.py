@@ -652,6 +652,21 @@ def delete_movements(conn, ids, branch=None):
     return {"deleted": len(rows), "products": len({k[0] for k in pairs})}
 
 
+def stock_by_branch(conn, product_id):
+    """One product's stock in every branch, including branches that have none."""
+    rows = conn.execute(
+        "SELECT lower(CASE WHEN m.branch = '' THEN ? ELSE m.branch END) b, "
+        "SUM(CASE WHEN m.type = 'OUT' THEN 0 ELSE m.qty END) i, SUM(CASE WHEN m.type = 'OUT' THEN m.qty ELSE 0 END) o "
+        "FROM movements m WHERE m.product_id = ? GROUP BY 1", (DEFAULT_BRANCH, product_id)).fetchall()
+    got = {r["b"]: r for r in rows}
+    out = []
+    for name in BRANCHES:
+        r = got.get(name.lower())
+        i, o = (r["i"], r["o"]) if r else (0, 0)
+        out.append({"branch": name, "stock_in": i, "stock_out": o, "balance": i - o})
+    return out
+
+
 def products_with_entries(conn):
     """Ids of products that have any stock entry, in any branch."""
     return {r[0] for r in conn.execute("SELECT DISTINCT product_id FROM movements").fetchall()}

@@ -166,6 +166,8 @@ def create_app(db_path=None):
         out = dict(db.product_totals(conn(), pid, branch()))
         out["barcodes"] = [r[0] for r in conn().execute(
             "SELECT barcode FROM barcodes WHERE product_id = ?", (pid,))]
+        if branch() is None:   # an admin viewing all branches (staff always have one)
+            out["by_branch"] = db.stock_by_branch(conn(), pid)
         return jsonify(out)
 
     @app.post("/api/products")
@@ -379,6 +381,15 @@ def create_app(db_path=None):
     def stock_count_detail(cid):
         r = counts.detail(conn(), cid, branch())
         return jsonify(r) if r else (jsonify(error="Stock count not found"), 404)
+
+    @app.delete("/api/stock-counts/<int:cid>")
+    def stock_count_delete(cid):
+        c = conn()   # admins only, see auth.ADMIN_ONLY
+        try:
+            with db.tx(c):
+                return jsonify(counts.delete_count(c, cid, branch()))
+        except db.StockError as e:
+            return jsonify(error=str(e)), 409
 
     @app.get("/api/movements/recent")
     def recent():

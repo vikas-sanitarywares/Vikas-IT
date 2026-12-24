@@ -1,25 +1,41 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ClipboardCheck, ClipboardList } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardCheck, ClipboardList, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthGate";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, Code, EmptyState, ErrorState, Field, Input, Loading } from "@/components/ui/primitives";
-import { Dialog, DialogBody, DialogContent } from "@/components/ui/overlays";
+import { ConfirmDialog, Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/overlays";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { api, type CountRow } from "@/lib/api";
+import { useRefreshStock } from "@/lib/queries";
 import { cn, fmtDate, fmtNum, fmtTime } from "@/lib/utils";
 
 /** Every saved stock count: when, which rack, by whom, and what was counted. */
 export default function CountHistoryPage() {
-  const { branch } = useAuth();
+  const { branch, isAdmin } = useAuth();
+  const refresh = useRefreshStock();
   const [text, setText] = React.useState("");
   const [q, setQ] = React.useState("");
   const [from, setFrom] = React.useState("");
   const [to, setTo] = React.useState("");
   const [page, setPage] = React.useState(1);
   const [open, setOpen] = React.useState<CountRow | null>(null);
+  // Admins can delete a saved count; its stock entries go with it.
+  const [del, setDel] = React.useState<CountRow | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const remove = async () => {
+    if (!del) return;
+    setBusy(true);
+    try {
+      const r = await api.deleteCount(del.id);
+      toast.success(`Count ${r.no} (${r.rack}) deleted. Stock recalculated.`);
+      await refresh();
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e), { duration: 10000 }); }
+    finally { setBusy(false); setDel(null); }
+  };
   React.useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 250);
     return () => clearTimeout(t);
@@ -92,13 +108,16 @@ export default function CountHistoryPage() {
         </Card>
       </PageBody>
       <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
-        {open && <CountDialog c={open} />}
+        {open && <CountDialog c={open} onDelete={isAdmin ? () => { setDel(open); setOpen(null); } : undefined} />}
       </Dialog>
+      <ConfirmDialog open={!!del} onOpenChange={(v) => !v && setDel(null)} title={`Delete Count ${del?.no}, ${del?.rack}?`} confirmLabel="Delete count" tone="danger" onConfirm={remove} busy={busy}>
+        This removes the count from the history and also deletes the {del?.adjusted} stock entr{del?.adjusted === 1 ? "y" : "ies"} it made at {del?.branch}, so those balances go back to what they were without it. This can't be undone.
+      </ConfirmDialog>
     </>
   );
 }
 
-function CountDialog({ c }: { c: CountRow }) {
+function CountDialog({ c, onDelete }: { c: CountRow; onDelete?: () => void }) {
   const d = useQuery({ queryKey: ["count-history", "one", c.id], queryFn: () => api.countDetail(c.id) });
   return (
     <DialogContent
@@ -139,6 +158,11 @@ function CountDialog({ c }: { c: CountRow }) {
           </Table>
         )}
       </DialogBody>
+      {onDelete && (
+        <DialogFooter>
+          <Button variant="outline" size="sm" className="text-out hover:bg-out-soft hover:text-out" onClick={onDelete}><Trash2 />Delete this count</Button>
+        </DialogFooter>
+      )}
     </DialogContent>
   );
 }

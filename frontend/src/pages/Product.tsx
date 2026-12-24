@@ -152,6 +152,35 @@ export default function ProductPage() {
               <Figure label="Available" value={p.balance} />
             </Card>
 
+            {p.by_branch && (
+              <Card className="print-plain overflow-hidden">
+                <CardHeader title="Stock in each branch" />
+                <Table>
+                  <THead>
+                    <tr><TH>Branch</TH><TH align="right" className="w-44">In (with opening)</TH><TH align="right" className="w-28">Out</TH><TH align="right" className="w-32">Available now</TH></tr>
+                  </THead>
+                  <TBody>
+                    {p.by_branch.map((b) => (
+                      <TR key={b.branch}>
+                        <TD className="font-medium">{b.branch}</TD>
+                        <TD align="right" className="tabular text-slate-600">{fmtNum(b.stock_in)}</TD>
+                        <TD align="right" className="tabular text-slate-600">{fmtNum(b.stock_out)}</TD>
+                        <TD align="right" className={cn("font-semibold tabular", b.balance < 0 ? "text-out" : b.balance === 0 && "text-slate-400")}>{fmtNum(b.balance)}</TD>
+                      </TR>
+                    ))}
+                  </TBody>
+                  <TFoot>
+                    <tr>
+                      <TD className="font-semibold">All branches</TD>
+                      <TD align="right" className="tabular">{fmtNum(p.by_branch.reduce((n, b) => n + b.stock_in, 0))}</TD>
+                      <TD align="right" className="tabular">{fmtNum(p.by_branch.reduce((n, b) => n + b.stock_out, 0))}</TD>
+                      <TD align="right" className="font-bold tabular">{fmtNum(p.balance)}</TD>
+                    </tr>
+                  </TFoot>
+                </Table>
+              </Card>
+            )}
+
             <Card className="print-plain overflow-hidden">
               <CardHeader
                 title="Stock ledger"

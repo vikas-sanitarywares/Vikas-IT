@@ -31,6 +31,8 @@ export interface Product {
   stock_out: number;
   balance: number;
   barcodes?: string[];
+  /** Only for an admin viewing all branches: this product in every branch. */
+  by_branch?: { branch: string; stock_in: number; stock_out: number; balance: number }[];
   /** From a scan lookup: how many units one scan stands for (a "2P…" box = 2). */
   scan_units?: number;
 }
@@ -289,6 +291,7 @@ export const api = {
   discardCountDraft: (id: number) => request<{ ok: true }>(`/api/stock-count/drafts/${id}`, { method: "DELETE" }),
   countHistory: (f: { from?: string; to?: string; q?: string; page?: number }) =>
     request<{ rows: CountRow[]; total: number; page: number; size: number }>(`/api/stock-counts?${qs(f)}`),
+  deleteCount: (id: number) => request<{ no: number; rack: string; entries: number }>(`/api/stock-counts/${id}`, { method: "DELETE" }),
   countDetail: (id: number) => request<CountDetail>(`/api/stock-counts/${id}`),
   historyExcelUrl: (f: { from?: string; to?: string; type?: string; q?: string }) =>
     `/api/movements.xlsx?${qs({ ...f, branch: useBranchStore.getState().branch })}`,

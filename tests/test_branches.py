@@ -215,3 +215,35 @@ def test_only_admins_manage_branches(app, admin):
     assert k.post("/api/branches", json={"name": "X"}).status_code == 403
     assert k.patch("/api/branches/1", json={"name": "X"}).status_code == 403
     assert k.delete("/api/branches/2").status_code == 403
+
+
+def test_five_branches_with_one_products_stock_in_each(app, admin):
+    old = {b["name"]: b["id"] for b in admin.get("/api/branches").json}
+    k = staff(app, admin, "kavya", "Kakkanad")
+    move(k, "IN", 1)
+    # The older two are renamed (stock and staff move along), the rest added.
+    assert admin.patch(f"/api/branches/{old['Kakkanad']}", json={"name": "KKD - CP STORE"}).status_code == 200
+    assert admin.patch(f"/api/branches/{old['Ernakulam']}", json={"name": "EKM - HO"}).status_code == 200
+    for n in ("EKM - KASBA", "THAMMANAM", "KKD - GODOWN"):
+        assert admin.post("/api/branches", json={"name": n}).status_code == 201
+    for n, qty in (("EKM - HO", 5), ("EKM - KASBA", 5), ("THAMMANAM", 2), ("KKD - GODOWN", 9)):
+        move(staff(app, admin, n.split()[-1].lower() + "user", n), "IN", qty)
+    g = app.test_client()
+    g.post("/api/auth/login", json={"username": "godownuser", "password": STAFF_PW})
+    move(g, "OUT", 2)
+    p = admin.get("/api/products/1").json
+    assert {b["branch"]: b["balance"] for b in p["by_branch"]} == {
+        "KKD - CP STORE": 1, "EKM - HO": 5, "EKM - KASBA": 5, "THAMMANAM": 2, "KKD - GODOWN": 7}
+    assert p["balance"] == 20 == sum(b["balance"] for b in p["by_branch"])
+    # Staff get only their own figure, whatever they ask for; so does an admin inside one branch.
+    for h in ({}, {"X-Branch": "EKM - HO"}):
+        s = g.get("/api/products/1", headers=h).json
+        assert s["balance"] == 7 and "by_branch" not in s
+    assert "by_branch" not in admin.get("/api/products/1", headers={"X-Branch": "THAMMANAM"}).json
+    assert k.get("/api/products/1").json["balance"] == 1
+    # Staff can count their own rack but not delete a saved count.
+    r = g.post("/api/stock-count", json={"rack": "R1", "counted_by": "G", "items": [{"product_id": 1, "counted": 6}]})
+    assert r.status_code == 201
+    assert k.get(f"/api/stock-counts/{r.json['id']}").status_code == 404
+    assert g.delete(f"/api/stock-counts/{r.json['id']}").status_code == 403
+    assert admin.delete(f"/api/stock-counts/{r.json['id']}").status_code == 200

@@ -255,3 +255,30 @@ def detail(conn, count_id, branch=None):
         return None
     items = conn.execute("SELECT * FROM stock_count_items WHERE count_id = ? ORDER BY id", (count_id,)).fetchall()
     return {**dict(c), "items": [dict(i) for i in items]}
+
+
+def delete_count(conn, count_id, branch=None):
+    """Delete a saved count and the stock entries it made (admin), so balances go
+    back to what they were without it. Refused when one of its products was
+    counted again later: that later count was worked out on top of this one."""
+    c = detail(conn, count_id, branch)
+    if c is None or c["status"] != "saved":
+        raise Conflict("This stock count was already deleted")
+    later = conn.execute(
+        "SELECT DISTINCT i.code, c2.no, t2.no taking_no FROM stock_count_items i "
+        "JOIN stock_counts c2 ON c2.id = i.count_id JOIN stock_takings t2 ON t2.id = c2.taking_id "
+        "WHERE lower(c2.branch) = lower(?) AND c2.status = 'saved' AND i.removed = 0 "
+        "AND (t2.no > ? OR (t2.no = ? AND c2.no > ?)) "
+        "AND i.product_id IN (SELECT product_id FROM stock_count_items WHERE count_id = ? AND removed = 0) "
+        "ORDER BY t2.no DESC, c2.no DESC",
+        (c["branch"], c["taking_no"], c["taking_no"], c["no"], count_id)).fetchall()
+    if later:
+        r = later[0]
+        where = "" if r["taking_no"] == c["taking_no"] else f" of stock-taking {r['taking_no']}"
+        raise Conflict(f"{r['code']} was counted again in Count {r['no']}{where}. Delete that count first.")
+    moves = [i["movement_id"] for i in c["items"] if i["movement_id"]]
+    if moves:
+        db.delete_movements(conn, moves, c["branch"])
+    conn.execute("DELETE FROM stock_count_items WHERE count_id = ?", (count_id,))
+    conn.execute("DELETE FROM stock_counts WHERE id = ?", (count_id,))
+    return {"no": c["no"], "rack": c["rack"], "entries": len(moves)}

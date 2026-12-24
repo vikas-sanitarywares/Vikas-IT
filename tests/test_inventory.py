@@ -682,3 +682,25 @@ def test_stock_count_history(client):
     assert client.get("/api/stock-count", headers=other).json["next_no"] == 1
     assert client.get("/api/stock-counts", headers=other).json["total"] == 0
     assert client.get(f"/api/stock-counts/{h['rows'][0]['id']}", headers=other).status_code == 404
+
+
+def test_delete_a_stock_count(client):
+    a, b = _products(client, "A1", "B2")
+    bal = lambda p: client.get(f"/api/products/{p}").json["balance"]
+    _move(client, "IN", a, 20)
+    one = _count(client, "Rack 1", [(a, 5), (b, 0)])["id"]
+    two = _count(client, "Rack 2", [(a, 7)])["id"]
+    three = _count(client, "Rack 3", [(b, 3)])["id"]
+    r = client.delete(f"/api/stock-counts/{one}")
+    assert r.status_code == 409 and "Delete that count first" in r.json["error"]
+    assert client.delete(f"/api/stock-counts/{two}").json == {"no": 2, "rack": "Rack 2", "entries": 1}
+    assert bal(a) == 5
+    # Counted stock that was since sold can't be taken away.
+    _move(client, "OUT", b, 2)
+    assert client.delete(f"/api/stock-counts/{three}").status_code == 409
+    assert (bal(b), client.get("/api/stock-counts").json["total"]) == (1, 2)
+    client.delete(f"/api/movements/{client.get('/api/movements?type=OUT').json['rows'][0]['id']}")
+    assert client.delete(f"/api/stock-counts/{three}").status_code == 200
+    assert client.delete(f"/api/stock-counts/{one}").status_code == 200
+    assert (bal(a), bal(b), client.get("/api/stock-counts").json["total"]) == (20, 0, 0)
+    assert client.delete(f"/api/stock-counts/{one}").status_code == 409
