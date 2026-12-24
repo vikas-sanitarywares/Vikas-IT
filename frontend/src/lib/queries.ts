@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./api";
+import { api, type ReservationFilter } from "./api";
 
 export const useConfig = () =>
   useQuery({ queryKey: ["config"], queryFn: api.config, staleTime: 60_000, retry: 1 });
@@ -12,6 +12,10 @@ export const useProducts = () => useQuery({ queryKey: ["products"], queryFn: api
 
 export const useWaiting = () => useQuery({ queryKey: ["waiting"], queryFn: api.waiting });
 
+/** Asked again every 10 minutes, so a date that passes shows on a screen left open. */
+export const useReservations = (f: ReservationFilter, enabled = true) =>
+  useQuery({ queryKey: ["reservations", f], queryFn: () => api.reservations(f), enabled, refetchInterval: 600_000 });
+
 export const useProduct = (id: number) =>
   useQuery({ queryKey: ["product", id], queryFn: () => api.product(id), enabled: id > 0 });
 
@@ -20,7 +24,7 @@ export function useRefreshStock() {
   const qc = useQueryClient();
   return () =>
     Promise.all(
-      ["summary", "products", "product", "ledger", "history", "barcodes", "waiting", "stock-count", "count-history"].map((k) =>
+      ["summary", "products", "product", "ledger", "history", "barcodes", "waiting", "stock-count", "count-history", "reservations"].map((k) =>
         qc.invalidateQueries({ queryKey: [k] }),
       ),
     );

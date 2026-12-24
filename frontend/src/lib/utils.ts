@@ -19,6 +19,13 @@ export function isoDate(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** 2026-12-24 plus 3 → 2026-12-27. */
+export function addDays(iso: string, n: number) {
+  const d = new Date(iso + "T00:00:00");
+  d.setDate(d.getDate() + n);
+  return isoDate(d);
+}
+
 export const fmtNum = (n: number) => n.toLocaleString("en-IN");
 
 export type Preset = "today" | "week" | "month" | "lastmonth" | "fy" | "all";

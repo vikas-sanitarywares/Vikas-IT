@@ -129,11 +129,43 @@ CREATE TABLE IF NOT EXISTS stock_count_items (
 CREATE INDEX IF NOT EXISTS ix_count_items_count ON stock_count_items (count_id);
 CREATE INDEX IF NOT EXISTS ix_count_items_movement ON stock_count_items (movement_id);
 
+-- Stock reserved for customers (see reservations.py). reservation_moves links a
+-- reservation to the stock out entries it was collected with.
+CREATE TABLE IF NOT EXISTS reservations (
+    id             BIGSERIAL PRIMARY KEY,
+    no             BIGINT NOT NULL,
+    branch         TEXT NOT NULL,
+    product_id     BIGINT NOT NULL REFERENCES products(id),
+    customer       TEXT NOT NULL,
+    executive      TEXT NOT NULL,
+    qty            INTEGER NOT NULL CHECK (qty > 0),
+    reserved_on    TEXT NOT NULL,
+    reserved_until TEXT NOT NULL,
+    remarks        TEXT NOT NULL DEFAULT '',
+    status         TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled')),
+    created_by     TEXT NOT NULL DEFAULT '',
+    created_at     TEXT NOT NULL,
+    updated_by     TEXT NOT NULL DEFAULT '',
+    updated_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_reservations_product ON reservations (product_id);
+CREATE INDEX IF NOT EXISTS ix_reservations_no ON reservations (no);
+
+CREATE TABLE IF NOT EXISTS reservation_moves (
+    id             BIGSERIAL PRIMARY KEY,
+    reservation_id BIGINT NOT NULL REFERENCES reservations(id),
+    movement_id    BIGINT NOT NULL,
+    qty            INTEGER NOT NULL CHECK (qty > 0)
+);
+CREATE INDEX IF NOT EXISTS ix_reservation_moves_res ON reservation_moves (reservation_id);
+CREATE INDEX IF NOT EXISTS ix_reservation_moves_mov ON reservation_moves (movement_id);
+
 -- Like the other tables on Supabase: closed to its public API. The app connects
 -- as the owner, which this does not limit.
 DO $$ DECLARE t regclass; BEGIN
     FOR t IN SELECT oid FROM pg_class WHERE NOT relrowsecurity AND oid IN
-        ('stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass, 'view_only'::regclass) LOOP
+        ('stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass, 'view_only'::regclass,
+         'reservations'::regclass, 'reservation_moves'::regclass) LOOP
         EXECUTE 'ALTER TABLE ' || t || ' ENABLE ROW LEVEL SECURITY';
     END LOOP;
 END $$;
@@ -141,7 +173,8 @@ END $$;
 
 # Tables with an id column, so an INSERT can report the new row's id.
 ID_TABLES = {"products", "movements", "users", "sessions", "branches",
-             "stock_takings", "stock_counts", "stock_count_items"}
+             "stock_takings", "stock_counts", "stock_count_items",
+             "reservations", "reservation_moves"}
 _INSERT = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.IGNORECASE)
 
 

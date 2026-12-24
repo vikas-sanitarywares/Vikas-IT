@@ -10,6 +10,7 @@ import { Badge, Card, CardHeader, Code, EmptyState, ErrorState, Field, Input, Lo
 import { ConfirmDialog, Select } from "@/components/ui/overlays";
 import { Table, TBody, TD, TFoot, TH, THead, TR } from "@/components/ui/table";
 import { EarlyBadge, ProductFormDialog, ProductName, ReasonText, StockBadge } from "@/components/products";
+import { ProductReservationsDialog } from "@/components/reservations";
 import { api, type Movement } from "@/lib/api";
 import { useConfig, useProduct, useRefreshStock } from "@/lib/queries";
 import { cn, fmtDate, fmtNum, fmtTime, matchPreset, presetRange, PRESETS, type Preset } from "@/lib/utils";
@@ -58,6 +59,7 @@ export default function ProductPage() {
   const [open, setOpen] = React.useState<number | null>(null);
   const [del, setDel] = React.useState<Row | null>(null);
   const [editing, setEditing] = React.useState(false);
+  const [showReserved, setShowReserved] = React.useState(false);
   // Admin: a product with no stock entries in any branch can be deleted.
   const navigate = useNavigate();
   const used = useQuery({ queryKey: ["products", "with-entries"], queryFn: api.productsWithEntries, enabled: isAdmin });
@@ -142,22 +144,34 @@ export default function ProductPage() {
             </div>
 
             <Card className="print-plain flex flex-wrap items-center gap-x-7 gap-y-3 px-5 py-4">
-              <div className="border-r border-slate-200 pr-7"><Figure label="Available now" value={p.balance} big /></div>
+              <div className="border-r border-slate-200 pr-7"><Figure label={p.reserved ? "In stock now" : "Available now"} value={p.balance} big /></div>
+              {p.reserved > 0 && (
+                <div className="flex gap-7 border-r border-slate-200 pr-7">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[12px] text-slate-500">Reserved</span>
+                    {isViewer ? <span className="text-[19px] font-semibold tabular text-amber-700">{fmtNum(p.reserved)}</span> : (
+                      <button type="button" className="cursor-pointer rounded bg-amber-100 px-2 text-[19px] font-semibold tabular text-amber-800 hover:bg-amber-200" aria-label={`${p.reserved} reserved. Show who for`} onClick={() => setShowReserved(true)}>{fmtNum(p.reserved)}</button>
+                    )}
+                  </div>
+                  <Figure label="Free to sell" value={Math.max(p.balance - p.reserved, 0)} />
+                </div>
+              )}
               <Figure label="Opening stock" value={p.opening} />
               <span className="text-[18px] text-slate-400">+</span>
               <Figure label="Total stock in" value={p.stock_in} tone="in" />
               <span className="text-[18px] text-slate-400">−</span>
               <Figure label="Total stock out" value={p.stock_out} tone="out" />
               <span className="text-[18px] text-slate-400">=</span>
-              <Figure label="Available" value={p.balance} />
+              <Figure label="In stock" value={p.balance} />
             </Card>
 
+            {showReserved && <ProductReservationsDialog product={p} onClose={() => setShowReserved(false)} />}
             {p.by_branch && (
               <Card className="print-plain overflow-hidden">
                 <CardHeader title="Stock in each branch" />
                 <Table>
                   <THead>
-                    <tr><TH>Branch</TH><TH align="right" className="w-44">In (with opening)</TH><TH align="right" className="w-28">Out</TH><TH align="right" className="w-32">Available now</TH></tr>
+                    <tr><TH>Branch</TH><TH align="right" className="w-44">In (with opening)</TH><TH align="right" className="w-28">Out</TH><TH align="right" className="w-28">Reserved</TH><TH align="right" className="w-32">In stock now</TH></tr>
                   </THead>
                   <TBody>
                     {p.by_branch.map((b) => (
@@ -165,6 +179,7 @@ export default function ProductPage() {
                         <TD className="font-medium">{b.branch}</TD>
                         <TD align="right" className="tabular text-slate-600">{fmtNum(b.stock_in)}</TD>
                         <TD align="right" className="tabular text-slate-600">{fmtNum(b.stock_out)}</TD>
+                        <TD align="right" className={cn("tabular", b.reserved ? "font-semibold text-amber-700" : "text-slate-400")}>{fmtNum(b.reserved)}</TD>
                         <TD align="right" className={cn("font-semibold tabular", b.balance < 0 ? "text-out" : b.balance === 0 && "text-slate-400")}>{fmtNum(b.balance)}</TD>
                       </TR>
                     ))}
@@ -174,6 +189,7 @@ export default function ProductPage() {
                       <TD className="font-semibold">All branches</TD>
                       <TD align="right" className="tabular">{fmtNum(p.by_branch.reduce((n, b) => n + b.stock_in, 0))}</TD>
                       <TD align="right" className="tabular">{fmtNum(p.by_branch.reduce((n, b) => n + b.stock_out, 0))}</TD>
+                      <TD align="right" className="tabular">{fmtNum(p.reserved)}</TD>
                       <TD align="right" className="font-bold tabular">{fmtNum(p.balance)}</TD>
                     </tr>
                   </TFoot>

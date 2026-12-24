@@ -12,7 +12,7 @@ import openpyxl
 from flask import Flask, g, jsonify, request, send_file, send_from_directory
 from openpyxl.styles import Alignment, Font
 
-from . import auth, counts, db, importers
+from . import auth, counts, db, importers, reservations
 
 # Dates and times are the shop's (India), also on servers that run in UTC such as Vercel.
 if hasattr(time, "tzset"):
@@ -23,7 +23,7 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 7
+API_VERSION = 8
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
@@ -98,6 +98,7 @@ def create_app(db_path=None):
         out = dict(p)
         if "balance" not in out:
             out["balance"] = db.balance(conn(), p["id"], branch=branch())
+        out["reserved"] = reservations.reserved_totals(conn(), branch()).get(p["id"], 0)
         return out
 
     # ------------------------------------------------------------- pages
@@ -156,18 +157,20 @@ def create_app(db_path=None):
             stock=request.args.get("stock") or None,
             branch=branch(),
         )
-        return jsonify([dict(r) for r in rows])
+        held = reservations.reserved_totals(conn(), branch())
+        return jsonify([dict(r) | {"reserved": held.get(r["id"], 0)} for r in rows])
 
     @app.get("/api/products/<int:pid>")
     def product(pid):
         p = db.get_product(conn(), pid)
         if p is None:
             return jsonify(error="Product not found"), 404
-        out = dict(db.product_totals(conn(), pid, branch()))
+        out = product_json(db.product_totals(conn(), pid, branch()))
         out["barcodes"] = [r[0] for r in conn().execute(
             "SELECT barcode FROM barcodes WHERE product_id = ?", (pid,))]
         if branch() is None:   # viewing all branches (staff always have one)
-            out["by_branch"] = db.stock_by_branch(conn(), pid)
+            held = reservations.reserved_by_branch(conn(), pid)
+            out["by_branch"] = [b | {"reserved": held.get(b["branch"].lower(), 0)} for b in db.stock_by_branch(conn(), pid)]
         return jsonify(out)
 
     @app.post("/api/products")
@@ -205,7 +208,7 @@ def create_app(db_path=None):
         c = conn()
         with db.tx(c):
             db.update_product(c, pid, b.get("description"), b.get("brand"), b.get("unit"))
-        return jsonify(dict(db.product_totals(c, pid, branch())))
+        return jsonify(product_json(db.product_totals(c, pid, branch())))
 
     @app.get("/api/movements")
     def movements():
@@ -316,20 +319,119 @@ def create_app(db_path=None):
         db.check_details(type_, b.get("reason", ""), b)
         if early:
             remarks = db.EARLY_NOTE + (f" · {remarks}" if remarks else "")
-        note = db.make_note(type_, b.get("reason", ""), remarks)
         where = need_branch()  # never taken from the request body
+        reason = b.get("reason", "")
+        note = db.make_note(type_, reason, remarks)
+        # The reservation being collected, and whether other customers' reserved
+        # stock may be used (asked for on the screen, and noted in the remarks).
+        no = int(b["reservation"]) if type_ == "OUT" and b.get("reservation") else None
+        used_note = db.make_note(type_, reason, remarks + (" · " if remarks else "") + "Used reserved stock")
         c = conn()
         try:
             with db.tx(c):
+                held = reservations.check_free(c, items, where, no) if type_ == "OUT" else []
+                if held and not b.get("use_reserved"):
+                    raise reservations.ReservedStock(held)
+                used = {h["product_id"] for h in held}
                 ids = [db.add_movement(c, int(it["product_id"]), date, type_, int(it["qty"]),
                                        voucher_no=str(b.get("voucher_no", "")).strip(),
                                        branch=where,
-                                       party=str(b.get("party", "")).strip(), note=note,
+                                       party=str(b.get("party", "")).strip(),
+                                       note=used_note if int(it["product_id"]) in used else note,
                                        allow_negative=early)
                        for it in items]
+                if no:
+                    reservations.collect(c, no, where, [(m, int(it["product_id"]), int(it["qty"])) for m, it in zip(ids, items)])
+        except reservations.ReservedStock as e:
+            return jsonify(error=str(e), reserved=e.items), 409
         except db.StockError as e:
             return jsonify(error=str(e)), 409
         return jsonify(saved=len(ids), ids=ids), 201
+
+    # ------------------------------------------------------- reservations
+    def me():
+        return g.user["name"] or g.user["username"]
+
+    def reservation_rows():
+        a = request.args
+        return reservations.listing(conn(), branch(), a.get("state", ""), a.get("q", ""), a.get("from") or None,
+                                    a.get("to") or None, int(a["product_id"]) if a.get("product_id") else None)
+
+    @app.get("/api/reservations")
+    def list_reservations():
+        return jsonify(reservation_rows())
+
+    @app.post("/api/reservations")
+    def reserve():
+        b = body()
+        where = need_branch()
+        c = conn()
+        try:
+            with db.tx(c):
+                no = reservations.create(c, where, b.get("items") or [], b.get("customer"), b.get("executive"),
+                                         b.get("reserved_until"), b.get("remarks"), me())
+        except db.StockError as e:
+            return jsonify(error=str(e)), 409
+        return jsonify(no=no), 201
+
+    @app.patch("/api/reservations/<int:rid>")
+    def edit_reservation(rid):
+        c = conn()
+        try:
+            with db.tx(c):
+                reservations.edit(c, rid, branch(), body(), me())
+        except db.StockError as e:
+            return jsonify(error=str(e)), 409
+        return jsonify(ok=True)
+
+    @app.post("/api/reservations/<int:rid>/cancel")
+    def cancel_reservation(rid):
+        c = conn()
+        with db.tx(c):
+            reservations.cancel(c, rid, branch(), me())
+        return jsonify(ok=True)
+
+    @app.get("/api/reservations.xlsx")
+    def reservations_xlsx():
+        """Stock Reservation Report as Excel: the rows matching the filters on screen."""
+        rows = reservation_rows()
+        a = request.args
+        fmt = lambda d: dt.date.fromisoformat(d).strftime("%d-%m-%Y") if d else "-"
+        shown = {"open": "Reserved now", "overdue": "Date passed", "collected": "Collected",
+                 "cancelled": "Cancelled"}.get(a.get("state"), "All reservations")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Stock Reservation Report"
+        ws.append([SHOP_NAME]); ws.append([f"{SHOP_PLACE} · Branch: {branch() or 'All branches'}"])
+        ws.append(["Stock Reservation Report"])
+        q = a.get("q", "").strip()
+        ws.append([f"Reserved from: {fmt(a.get('from'))} To: {fmt(a.get('to'))}    {shown}" + (f"    Search: {q}" if q else "")])
+        ws.append(["SNo", "Sales Executive", "Customer", "Reserved On", "Reserved Until", "Period (days)", "Product Code",
+                   "Product Description", "Branch", "Quantity Reserved", "Collected", "Still Reserved", "Status", "Remarks"])
+        for r in range(1, 6):
+            ws.cell(r, 1).font = Font(bold=True)
+        for cell in ws[5]:
+            cell.font = Font(bold=True)
+        label = {"active": "Reserved", "overdue": "Date passed", "collected": "Collected", "cancelled": "Cancelled"}
+        for n, r in enumerate(rows, start=1):
+            ws.append([n, r["executive"], r["customer"], dt.date.fromisoformat(r["reserved_on"]),
+                       dt.date.fromisoformat(r["reserved_until"]), r["days"], r["code"], r["description"], r["branch"],
+                       r["qty"], r["taken"], r["remaining"],
+                       label[r["state"]] + (f" (short {r['short']})" if r["short"] else ""), r["remarks"]])
+        ws.append([None] * 8 + ["Total"] + [sum(r[k] for r in rows) for k in ("qty", "taken", "remaining")])
+        for cell in ws[ws.max_row]:
+            cell.font = Font(bold=True)
+        for row in ws.iter_rows(min_row=6, min_col=4, max_col=5):
+            for cell in row:
+                cell.number_format = "DD-MM-YYYY"
+        for col, w in zip("ABCDEFGHIJKLMN", (6, 20, 26, 13, 14, 13, 16, 40, 18, 12, 11, 13, 20, 26)):
+            ws.column_dimensions[col].width = w
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        return send_file(buf, as_attachment=True,
+                         download_name=f"Stock Reservation Report {branch() or 'All branches'}.xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
     # ------------------------------------------------------- stock counts
     @app.errorhandler(counts.Conflict)
@@ -477,7 +579,16 @@ def create_app(db_path=None):
         only names used for that kind (suppliers, customers or locations), from
         every branch; without it, any name used in this branch."""
         q = request.args.get("q", "").strip()
-        reasons = PARTY_KINDS.get(request.args.get("kind", ""))
+        kind = request.args.get("kind", "")
+        booked = []   # names typed on reservations
+        if kind in ("customer", "executive"):
+            col = "customer" if kind == "customer" else "executive"
+            booked = [r["name"] for r in conn().execute(
+                f"SELECT {col} AS name, COUNT(*) n FROM reservations WHERE {col} LIKE ? GROUP BY {col} ORDER BY n DESC, {col} LIMIT 20",
+                (f"%{q}%",)).fetchall()]
+            if kind == "executive":
+                return jsonify(booked)
+        reasons = PARTY_KINDS.get(kind)
         args = [f"%{q}%"]
         if reasons:
             where = " AND (" + " OR ".join(["m.note LIKE ?"] * len(reasons)) + ")"
@@ -489,7 +600,7 @@ def create_app(db_path=None):
         rows = conn().execute(
             f"SELECT party, COUNT(*) n, MAX(m.id) last FROM movements m WHERE party <> '' AND party LIKE ?{where} "
             "GROUP BY party ORDER BY n DESC, last DESC LIMIT 20", args).fetchall()
-        return jsonify([r["party"] for r in rows])
+        return jsonify(list(dict.fromkeys([r["party"] for r in rows] + booked))[:20])
 
     # ------------------------------------------------------------ ledger
     def ledger_args():

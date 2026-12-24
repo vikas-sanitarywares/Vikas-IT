@@ -11,6 +11,7 @@ import Overview from "./pages/Overview";
 import Inventory from "./pages/Inventory";
 import ProductPage from "./pages/Product";
 import StockMovement from "./pages/StockMovement";
+import ReservationsPage from "./pages/Reservations";
 import HistoryPage from "./pages/History";
 import StockCountPage from "./pages/StockCount";
 import CountHistoryPage from "./pages/CountHistory";
@@ -30,6 +31,7 @@ const router = createHashRouter([
       { path: "/inventory/:id", element: <ProductPage /> },
       { path: "/stock-in", element: <StockMovement direction="IN" key="IN" /> },
       { path: "/stock-out", element: <StockMovement direction="OUT" key="OUT" /> },
+      { path: "/reservations", element: <ReservationsPage /> },
       { path: "/stock-count", element: <StockCountPage /> },
       { path: "/stock-count/history", element: <CountHistoryPage /> },
       { path: "/history", element: <HistoryPage /> },

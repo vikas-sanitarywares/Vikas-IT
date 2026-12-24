@@ -5,7 +5,7 @@ import type { Direction, Product } from "./api";
 /** The details each reason asks for. All of them are required (the server
  *  checks too, see REQUIRED in inventory/db.py). They are saved in the
  *  existing Party / Voucher No / note columns. */
-export type FieldKey = "party" | "voucher" | "remarks";
+export type FieldKey = "party" | "voucher" | "remarks" | "executive" | "until";
 export interface ReasonConfig {
   fields: { key: FieldKey; label: string; placeholder?: string }[];
   note?: string;
@@ -32,6 +32,11 @@ export const REASON_FIELDS: Record<string, ReasonConfig> = {
   "Transfer to another location": { fields: [{ key: "party", label: "Sent to (location)" }], suggest: "location" },
   "Return to supplier": { fields: [{ key: "party", label: "Supplier" }, { key: "voucher", label: "Reference no" }], suggest: "supplier" },
   "Damaged stock removed": { fields: [{ key: "remarks", label: "What happened?", placeholder: "e.g. broken in transit" }] },
+  /** Not a stock movement: holds the scanned products for a customer. */
+  Reservation: {
+    fields: [{ key: "party", label: "Customer" }, { key: "executive", label: "Sales executive" }],
+    suggest: "customer",
+  },
   Other: { fields: [{ key: "remarks", label: "Remarks", placeholder: "Why is stock moving?" }] },
 };
 
@@ -51,6 +56,10 @@ export interface Draft {
   values: Partial<Record<FieldKey, string>>;
   expanded: boolean;
   date: string;
+  /** Stock Out only: a plain stock out, reserving for a customer, or handing over reserved stock. */
+  mode?: "out" | "reserve" | "handover";
+  /** The number of the reservation being handed over. */
+  handover?: number;
 }
 
 const emptyDraft = (): Draft => ({ lines: [], reason: "", values: {}, expanded: false, date: "" });

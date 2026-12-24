@@ -2,7 +2,7 @@
 import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 7;
+export const EXPECTED_API_VERSION = 8;
 
 export type Direction = "IN" | "OUT";
 export type MovementType = "OPENING" | Direction;
@@ -29,10 +29,13 @@ export interface Product {
   opening: number;
   stock_in: number;
   stock_out: number;
+  /** Everything in stock, reserved units included. */
   balance: number;
+  /** How many of the balance are held for customers. */
+  reserved: number;
   barcodes?: string[];
   /** Only for an admin viewing all branches: this product in every branch. */
-  by_branch?: { branch: string; stock_in: number; stock_out: number; balance: number }[];
+  by_branch?: { branch: string; stock_in: number; stock_out: number; balance: number; reserved: number }[];
   /** From a scan lookup: how many units one scan stands for (a "2P…" box = 2). */
   scan_units?: number;
 }
@@ -58,6 +61,27 @@ export interface Movement {
   code?: string;
   description?: string;
   balance?: number;
+}
+
+/** One product held for a customer. Products reserved together share `no`. */
+export interface Reservation {
+  id: number; no: number; branch: string; product_id: number; code: string; description: string;
+  customer: string; executive: string; reserved_on: string; reserved_until: string; days: number; remarks: string;
+  qty: number;
+  /** Collected so far, and still held. */
+  taken: number;
+  remaining: number;
+  /** Held on paper but no longer covered by stock (given to another customer). */
+  short: number;
+  /** overdue = the date has passed and staff haven't answered yet; still held. */
+  state: "active" | "overdue" | "collected" | "cancelled";
+}
+export interface ReservationFilter { state?: string; from?: string; to?: string; q?: string; product_id?: number }
+
+/** What the server sends when a stock out would use other customers' reserved stock. */
+export interface ReservedConflict {
+  product_id: number; code: string; description: string; qty: number; balance: number; reserved: number; free: number;
+  held_for: Pick<Reservation, "no" | "customer" | "executive" | "remaining" | "reserved_until">[];
 }
 
 /** A product sold before its stock was entered: how many are owed, since when. */
@@ -269,8 +293,19 @@ export const api = {
     remarks: string; items: { product_id: number; qty: number }[];
     /** Stock out only: sell even though the register shows too little (stock not entered yet). */
     early?: boolean;
+    /** The reservation being collected, and whether other customers' reserved stock may be used. */
+    reservation?: number;
+    use_reserved?: boolean;
   }) => request<{ saved: number; ids: number[] }>("/api/movements", json("POST", body)),
   waiting: () => request<Waiting[]>("/api/waiting"),
+  reservations: (f: ReservationFilter) => request<Reservation[]>(`/api/reservations?${qs({ ...f })}`),
+  reservationsExcelUrl: (f: ReservationFilter) =>
+    `/api/reservations.xlsx?${qs({ ...f, branch: useBranchStore.getState().branch })}`,
+  reserve: (body: { customer: string; executive: string; reserved_until: string; remarks: string; items: { product_id: number; qty: number }[] }) =>
+    request<{ no: number }>("/api/reservations", json("POST", body)),
+  editReservation: (id: number, body: Partial<Pick<Reservation, "qty" | "reserved_until" | "customer" | "executive" | "remarks">>) =>
+    request<{ ok: true }>(`/api/reservations/${id}`, json("PATCH", body)),
+  cancelReservation: (id: number) => request<{ ok: true }>(`/api/reservations/${id}/cancel`, { method: "POST" }),
   deleteMovement: (id: number) => request<{ ok: true }>(`/api/movements/${id}`, { method: "DELETE" }),
   deleteMovements: (ids: number[]) => request<{ deleted: number; products: number }>("/api/movements/delete", json("POST", { ids })),
   productsWithEntries: () => request<number[]>("/api/products/with-entries"),

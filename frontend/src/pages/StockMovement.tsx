@@ -1,19 +1,21 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, CalendarDays, Check, ChevronDown, Minus, Plus, ScanBarcode, Search, Settings2, X, Info } from "lucide-react";
+import { AlertTriangle, BookmarkCheck, BookmarkPlus, ArrowDownToLine, ArrowUpFromLine, CalendarDays, Check, ChevronDown, Minus, Plus, ScanBarcode, Search, Settings2, X, Info } from "lucide-react";
 import { toast } from "sonner";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Badge, Callout, Card, CardHeader, Checkbox, Code, EmptyState, Field, Input, Kbd, Segmented } from "@/components/ui/primitives";
+import { Badge, Callout, Card, CardHeader, Checkbox, Code, EmptyState, Field, Input, Kbd, Loading, Segmented } from "@/components/ui/primitives";
 import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/overlays";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ProductName, UnknownBarcodeDialog } from "@/components/products";
+import { PartyInput } from "@/components/PartyInput";
+import { RESERVE_DAYS, ReservationState, StockWithReserved } from "@/components/reservations";
 import { useAuth } from "@/components/AuthGate";
 import { ChooseBranch } from "@/components/ChooseBranch";
-import { api, type Direction, type Product } from "@/lib/api";
+import { api, ApiError, type Direction, type Product, type Reservation, type ReservedConflict } from "@/lib/api";
 import { missingDetails, REASON_FIELDS, useMovementStore, type Draft, type FieldKey, type Line } from "@/lib/movement";
-import { useConfig, useProducts, useRefreshStock, useWaiting } from "@/lib/queries";
-import { beep, cn, fmtDate } from "@/lib/utils";
+import { useConfig, useProducts, useRefreshStock, useReservations, useWaiting } from "@/lib/queries";
+import { addDays, beep, cn, fmtDate } from "@/lib/utils";
 
 /** `details`: the message is about empty required details; it goes once they're filled. */
 type Feedback = { kind: "ok" | "warn" | "err"; text: React.ReactNode; details?: boolean } | null;
@@ -53,14 +55,21 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
   const otherCount = useMovementStore((s) => s.drafts[copy.other.dir].lines.length);
   const update = useMovementStore((s) => s.update);
   const addScan = useMovementStore((s) => s.addScan);
-  const autoSave = useMovementStore((s) => s.autoSave);
+  // Stock Out has three jobs: a plain stock out, holding stock for a customer, and
+  // handing over what was held (scanned again to confirm it is really going).
+  const mode = dir === "OUT" ? draft.mode ?? "out" : "out";
+  const autoSaveOn = useMovementStore((s) => s.autoSave);
+  const autoSave = autoSaveOn && mode === "out";
   const setAutoSave = useMovementStore((s) => s.setAutoSave);
 
   const reasons = config.data?.reasons?.[dir] ?? [];
-  const reason = draft.reason && reasons.includes(draft.reason) ? draft.reason : reasons[0] ?? "";
+  const reason = mode === "reserve" ? "Reservation" : mode === "handover" ? "Customer purchase" : draft.reason && reasons.includes(draft.reason) ? draft.reason : reasons[0] ?? "";
   const rc = REASON_FIELDS[reason];
   const today = config.data?.today ?? "";
   const date = draft.date || today;
+  const until = draft.values.until || (today && addDays(today, RESERVE_DAYS));
+  const open = useReservations({ state: "open" }, mode === "handover");
+  const held = (open.data ?? []).filter((r) => r.no === draft.handover);
 
   const scanRef = React.useRef<HTMLInputElement>(null);
   // Typing a name or code in the scan box lists matching products. A barcode
@@ -106,14 +115,18 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
   React.useEffect(() => { focusScan(); setFeedback(null); setResult(null); }, [dir, focusScan]);
 
   // Latest stock for each product, so a list kept from earlier shows today's numbers.
-  const live = React.useMemo(() => new Map((products.data ?? []).map((p) => [p.id, p.balance])), [products.data]);
-  const available = (l: Line) => live.get(l.product.id) ?? l.product.balance;
+  const live = React.useMemo(() => new Map((products.data ?? []).map((p) => [p.id, p])), [products.data]);
+  const now = (p: Product) => live.get(p.id) ?? p;
+  // Reserving can only use what isn't reserved yet.
+  const stockOf = (p: Product) => { const n = now(p); return mode === "reserve" ? n.balance - (n.reserved ?? 0) : n.balance; };
+  const available = (l: Line) => stockOf(l.product);
   const sign = dir === "OUT" ? -1 : 1;
   const lines = draft.lines;
   const units = lines.reduce((s, l) => s + (l.qty || 0), 0);
   const badQty = lines.some((l) => !l.qty || l.qty < 1);
   const overStock = dir === "OUT" ? lines.filter((l) => l.qty > available(l)) : [];
-  const missing = missingDetails(reason, draft.values);
+  const gaps = (d: Draft) => [...(mode === "handover" && !d.handover ? ["the reservation"] : []), ...missingDetails(reason, d.values)];
+  const missing = gaps(draft);
   React.useEffect(() => {
     if (!missing.length) setFeedback((f) => (f?.details ? null : f));
   }, [missing.length]);
@@ -134,19 +147,30 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
   const askUnknown = (code: string) =>
     new Promise<Product | null>((resolve) => { unknownResolve.current = resolve; setUnknown(code); });
 
-  async function post(items: { product: Product; qty: number }[], early = false) {
+  // Set when a stock out would use stock held for other customers.
+  const [conflict, setConflict] = React.useState<{ items: Line[]; early: boolean; held: ReservedConflict[] } | null>(null);
+  async function post(items: Line[], early = false, useReserved = false) {
     const d = details();
     setSaving(true);
     try {
-      await api.saveMovement({ type: dir, ...d, early, items: items.map((i) => ({ product_id: i.product.id, qty: i.qty })) });
+      if (mode === "reserve") {
+        await api.reserve({ customer: d.party, executive: value("executive").trim(), reserved_until: until, remarks: d.remarks,
+          items: items.map((i) => ({ product_id: i.product.id, qty: i.qty })) });
+        const n = items.reduce((s, i) => s + i.qty, 0);
+        setResult({ ok: true, title: `Reserved ${n} unit${n === 1 ? "" : "s"} for ${d.party} until ${fmtDate(until)}`,
+          lines: items.map((i) => `${i.product.description || i.product.code} (${i.product.code}): ${i.qty} reserved, ${stockOf(i.product) - i.qty} left free`) });
+        beep(true);
+        await refresh();
+        return true;
+      }
+      await api.saveMovement({ type: dir, ...d, early, use_reserved: useReserved, reservation: mode === "handover" ? draft.handover : undefined, items: items.map((i) => ({ product_id: i.product.id, qty: i.qty })) });
       const total = items.reduce((s, i) => s + i.qty, 0);
       const title = `Saved ${total} unit${total === 1 ? "" : "s"} ${copy.verb} · ${d.reason}${d.party ? ` · ${d.party}` : ""}`;
       setResult({
         ok: true,
         title,
         lines: items.map((i) => {
-          const now = (live.get(i.product.id) ?? i.product.balance) + sign * i.qty;
-          return `${i.product.description || i.product.code} (${i.product.code}) now has ${now}`;
+          return `${i.product.description || i.product.code} (${i.product.code}) now has ${now(i.product).balance + sign * i.qty}`;
         }),
       });
       beep(true);
@@ -154,6 +178,10 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
       return true;
     } catch (e) {
       beep(false);
+      if (e instanceof ApiError && Array.isArray(e.data.reserved)) {
+        setConflict({ items, early, held: e.data.reserved as ReservedConflict[] });
+        return false;
+      }
       setResult({ ok: false, title: "Not saved. Nothing was changed.", lines: [e instanceof Error ? e.message : String(e)] });
       return false;
     } finally {
@@ -192,7 +220,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
     const units = Math.max(1, p.scan_units ?? 1);
     const box = units > 1 ? <> · box of {units}</> : null;
     if (autoSave) {
-      const gap = missingDetails(reason, useMovementStore.getState().drafts[dir].values);
+      const gap = gaps(useMovementStore.getState().drafts[dir]);
       if (gap.length) {
         beep(false);
         setFeedback({ kind: "err", text: <>Not saved: fill in {gap.join(" and ")} first, then scan again.</>, details: true });
@@ -203,10 +231,10 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
     }
     const { index, qty } = addScan(dir, p, units);
     setFlash({ i: index, n: Date.now() });
-    const have = live.get(p.id) ?? p.balance;
+    const have = stockOf(p);
     if (dir === "OUT" && qty > have) {
       beep(false);
-      setFeedback({ kind: "warn", text: have > 0 ? <>Only {have} of {p.code} in stock, you've scanned {qty}.</> : <>{p.code} is out of stock.</> });
+      setFeedback({ kind: "warn", text: have > 0 ? <>Only {have} of {p.code} {mode === "reserve" ? "free to reserve" : "in stock"}, you've scanned {qty}.</> : <>{p.code} {mode === "reserve" ? "has none free to reserve" : "is out of stock"}.</> });
     } else {
       beep(true);
       setFeedback({ kind: "ok", text: <>Added {units > 1 ? `${units} × ` : ""}<ProductName p={p} /> ({p.code}){box}{qty > units ? <> · now ×{qty}</> : null}</> });
@@ -216,7 +244,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
   async function confirm(early = false) {
     // Read the list fresh: scans queued before this confirm have been added by now.
     const current = useMovementStore.getState().drafts[dir].lines;
-    const gap = missingDetails(reason, useMovementStore.getState().drafts[dir].values);
+    const gap = gaps(useMovementStore.getState().drafts[dir]);
     if (current.length && gap.length) {
       beep(false);
       setFeedback({ kind: "err", text: <>Fill in {gap.join(" and ")} before confirming.</>, details: true });
@@ -231,7 +259,11 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
     }
     // Save what's in the list now; anything scanned meanwhile stays in the list.
     const snapshot = current.map((l) => ({ product: l.product, qty: l.qty }));
-    if (await post(snapshot, early)) {
+    if (await post(snapshot, early)) clearSaved(snapshot);
+  }
+
+  /** Take what was saved off the list; anything scanned meanwhile stays. */
+  function clearSaved(snapshot: Line[]) {
       set((d) => ({
         lines: d.lines
           .map((l) => {
@@ -241,9 +273,10 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
           .filter((l) => l.qty > 0),
         values: {},
         expanded: false,
+        mode: "out",
+        handover: undefined,
       }));
       setFeedback(null);
-    }
   }
 
   const enqueue = (fn: () => Promise<unknown>) => {
@@ -288,9 +321,58 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
       >
         {/* Reason and details */}
         <Card className="flex flex-col gap-3 px-4 py-3.5">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-[12px] font-medium text-slate-600">Reason</span>
-            {reasons.length ? (
+          {dir === "OUT" && (
+            <Segmented
+              className="self-start"
+              value={mode}
+              onChange={(m) => {
+                set((d) => ({ mode: m as Draft["mode"], handover: undefined, values: mode === "handover" ? {} : d.values }));
+                setFeedback(null);
+                focusScan();
+              }}
+              options={[
+                { value: "out", label: <><ArrowUpFromLine />Stock out now</>, tone: "out" },
+                { value: "reserve", label: <><BookmarkPlus />Reserve for customer</> },
+                { value: "handover", label: <><BookmarkCheck />Hand over reserved stock</> },
+              ]}
+            />
+          )}
+          {mode === "reserve" && <p className="text-[13px] text-slate-600">Scan what the customer wants. The stock is held for them; it goes out only when you scan it again with “Hand over reserved stock”.</p>}
+          {mode === "handover" && !draft.handover && (
+            open.isPending ? <Loading /> : open.isError ? <Callout tone="error">{open.error.message}</Callout>
+              : <ChooseReservation rows={open.data} onPick={(r) => { set(() => ({ handover: r.no, values: { party: r.customer } })); focusScan(); }} />
+          )}
+          {mode === "handover" && draft.handover && open.data && (
+            <div className="rounded-md border border-slate-200">
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[13px]">
+                <span>Scan the products <b>{held[0]?.customer ?? "the customer"}</b> is taking{held[0] && <> · Sales executive {held[0].executive} · until {fmtDate(held[0].reserved_until)}</>}</span>
+                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => set(() => ({ handover: undefined, values: {} }))}>Choose another</Button>
+              </div>
+              {held.length === 0 ? <p className="px-3 py-2 text-[13px] text-out">This reservation is already collected or cancelled. Choose another.</p> : (
+                <ul className="divide-y divide-slate-100">
+                  {held.map((r) => {
+                    const got = lines.find((l) => l.product.id === r.product_id)?.qty ?? 0;
+                    return (
+                      <li key={r.id} className="flex flex-wrap items-center gap-3 px-3 py-1.5 text-[13px]">
+                        <Code className="w-32">{r.code}</Code>
+                        <ProductName p={r} className="min-w-0 flex-1" />
+                        {r.short > 0 && <ReservationState r={r} />}
+                        <span className={cn("inline-flex items-center gap-1 font-medium tabular", got >= r.remaining ? "text-in" : got ? "text-amber-700" : "text-slate-500")}>
+                          {got >= r.remaining && <Check className="size-4" />}{got} of {r.remaining} scanned
+                          {got > 0 && got < r.remaining && <> · {r.remaining - got} stay reserved</>}
+                          {got > r.remaining && <> · {got - r.remaining} extra</>}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+          {!(mode === "handover" && !draft.handover) && <>
+          <div className={cn("flex flex-wrap items-center gap-3", mode === "reserve" && "hidden")}>
+            {mode === "out" && <span className="text-[12px] font-medium text-slate-600">Reason</span>}
+            {mode !== "out" ? null : reasons.length ? (
               <Segmented
                 value={reason}
                 onChange={(r) => { set(() => ({ reason: r })); focusScan(); }}
@@ -299,7 +381,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
             ) : (
               <span className="text-[13px] text-slate-500">{config.isError ? "Couldn't load reasons." : "Loading…"}</span>
             )}
-            <button
+            {mode !== "reserve" && <button
               type="button"
               onClick={() => setShowMore((v) => !v)}
               className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[12.5px] text-slate-600 hover:bg-slate-100"
@@ -308,7 +390,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
               <CalendarDays className="size-3.5" />
               {fmtDate(date)}{date !== today && <Badge tone="amber">not today</Badge>} · {branch}
               <ChevronDown className={cn("size-3.5 transition-transform", showMore && "rotate-180")} />
-            </button>
+            </button>}
           </div>
           {rc?.note && <Callout tone="warn">{rc.note}</Callout>}
           {(() => {
@@ -326,14 +408,14 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
               {fieldsShown &&
                 rc!.fields.map((f) => (
                   <Field key={f.key} label={<>{f.label} <span className="text-out" aria-hidden>*</span></>} className={f.key === "remarks" ? "w-[420px]" : f.key === "party" ? "w-[300px]" : "w-[200px]"}>
-                    {f.key === "party" ? (
+                    {f.key === "party" || f.key === "executive" ? (
                       <PartyInput
-                        value={value("party")}
-                        onChange={(v) => setValue("party", v)}
-                        kind={rc!.suggest}
+                        value={value(f.key)}
+                        onChange={(v) => setValue(f.key, v)}
+                        kind={f.key === "executive" ? "executive" : rc!.suggest}
                         what={f.label.toLowerCase()}
                         placeholder={f.placeholder ?? "Required"}
-                        invalid={lines.length > 0 && !value("party").trim()}
+                        invalid={lines.length > 0 && !value(f.key).trim()}
                         onDone={focusScan}
                       />
                     ) : (
@@ -350,6 +432,11 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                     )}
                   </Field>
                 ))}
+              {mode === "reserve" && (
+                <Field label="Reserved until" className="w-[200px]">
+                  <Input type="date" min={today} value={until} onChange={(e) => setValue("until", e.target.value)} />
+                </Field>
+              )}
               {/* Reasons that don't already require a remark: an optional one. */}
               {fieldsShown && !rc!.fields.some((f) => f.key === "remarks") && (
                 <Field label="Remarks" className="w-[300px]">
@@ -361,7 +448,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                   />
                 </Field>
               )}
-              {showMore && (
+              {showMore && mode !== "reserve" && (
                 <>
                   <Field label="Date" className="w-[160px]">
                     <Input type="date" value={date} max={today} onChange={(e) => set(() => ({ date: e.target.value }))} />
@@ -370,6 +457,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
               )}
             </div>
           )}
+          </>}
         </Card>
 
         {/* Scanner */}
@@ -432,7 +520,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
               <ul id="scan-hits" role="listbox" aria-label="Matching products" className="absolute inset-x-0 top-0 z-30 max-h-80 overflow-auto rounded-md border border-slate-200 bg-white p-1 shadow-lg">
                 {hits.length === 0 && <li className="px-2.5 py-2 text-[13px] text-slate-500">No product matches “{q.trim()}”</li>}
                 {hits.map((p, i) => {
-                  const have = live.get(p.id) ?? p.balance;
+                  const have = stockOf(p);
                   const listed = lines.find((l) => l.product.id === p.id);
                   return (
                     <li
@@ -447,7 +535,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                       <ProductName p={p} className="min-w-0 flex-1 truncate text-[13px]" />
                       {listed && <Badge tone="blue">on list ×{listed.qty}</Badge>}
                       <span className={cn("w-24 shrink-0 text-right text-[12px] font-medium tabular", have > 0 ? "text-in" : "text-slate-400")}>
-                        {have > 0 ? `${have} in stock` : "Out of stock"}
+                        {have > 0 ? `${have} ${mode === "reserve" ? "free" : "in stock"}` : mode === "reserve" ? "None free" : "Out of stock"}
                       </span>
                     </li>
                   );
@@ -533,7 +621,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                   <tr>
                     <TH className="w-36">Product code</TH>
                     <TH>Product description</TH>
-                    <TH align="right" className="w-20">Available</TH>
+                    <TH align="right" className="w-24">{mode === "reserve" ? "Free" : dir === "OUT" ? "Stock / reserved" : "Available"}</TH>
                     <TH align="center" className="w-36">Quantity</TH>
                     <TH align="right" className="w-16">After</TH>
                     <TH className="w-12"><span className="sr-only">Remove</span></TH>
@@ -550,7 +638,8 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                         <TD><Code>{l.product.code}</Code></TD>
                         <TD>
                           <ProductName p={l.product} className="font-medium" />
-                          {over && <div className="mt-0.5 text-[12px] text-out">{have > 0 ? `Only ${have} in stock.` : "Not in stock in the register."} Lower the quantity, or use “Sell anyway” if the stock has arrived but isn't entered yet.</div>}
+                          {over && mode === "reserve" && <div className="mt-0.5 text-[12px] text-out">{have > 0 ? `Only ${have} free to reserve.` : "None free to reserve."} {now(l.product).balance} in stock, {now(l.product).reserved} already reserved.</div>}
+                          {over && mode !== "reserve" && <div className="mt-0.5 text-[12px] text-out">{have > 0 ? `Only ${have} in stock.` : "Not in stock in the register."} Lower the quantity, or use “Sell anyway” if the stock has arrived but isn't entered yet.</div>}
                           {dir === "IN" && have < 0 && (
                             <div className="mt-1 flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-2 py-1.5 text-[12px] text-amber-900">
                               <span><b>{-have}</b> already sold before this stock was entered{owedMap.get(l.product.id)?.since ? ` (on ${fmtDate(owedMap.get(l.product.id)!.since)})` : ""}. Enter everything that arrived, or count the shelf:</span>
@@ -577,7 +666,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                             </div>
                           )}
                         </TD>
-                        <TD align="right" className="text-slate-600">{have}</TD>
+                        <TD align="right" className="text-slate-600">{dir === "OUT" && mode !== "reserve" ? <StockWithReserved p={now(l.product)} /> : have}</TD>
                         <TD align="center">
                           <div className={cn("inline-flex h-8 items-stretch overflow-hidden rounded-md border bg-white", over || !l.qty ? "border-out" : "border-slate-200")}>
                             <button type="button" aria-label="One less" className="grid w-8 cursor-pointer place-items-center text-slate-600 hover:bg-slate-50" onClick={() => setQty(i, Math.max(1, l.qty - 1))}><Minus className="size-3.5" /></button>
@@ -610,27 +699,28 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
             <h2 className="text-[14px] font-semibold">Summary</h2>
             <Row k="Reason" v={reason || "—"} />
             {rc?.fields.some((f) => f.key === "party") && <Row k={rc.fields.find((f) => f.key === "party")!.label} v={value("party") || "—"} />}
+            {mode === "reserve" && <><Row k="Sales executive" v={value("executive") || "—"} /><Row k="Reserved until" v={fmtDate(until)} /></>}
             <Row k="Products" v={String(lines.length)} />
             <div className="mt-1 flex items-baseline justify-between border-t border-slate-200 pt-3">
               <span className="text-[13px] text-slate-500">Total quantity</span>
-              <span className={cn("text-[26px] font-semibold tabular", dir === "IN" ? "text-in" : "text-out")}>{units ? `${sign > 0 ? "+" : "−"}${units}` : "0"}</span>
+              <span className={cn("text-[26px] font-semibold tabular", dir === "IN" ? "text-in" : "text-out")}>{units ? `${mode === "reserve" ? "" : sign > 0 ? "+" : "−"}${units}` : "0"}</span>
             </div>
             {overStock.length > 0 && (
               <>
-                <Callout tone="error">{overStock.length} item{overStock.length > 1 ? "s ask" : " asks"} for more than the register shows in stock.</Callout>
-                <div className="flex flex-col gap-1.5">
+                <Callout tone="error">{overStock.length} item{overStock.length > 1 ? "s ask" : " asks"} for more than {mode === "reserve" ? "is free. Lower the quantity" : "the register shows in stock"}.</Callout>
+                {mode !== "reserve" && <div className="flex flex-col gap-1.5">
                   <Button size="lg" className="h-11 w-full bg-amber-600 text-white shadow-xs hover:bg-amber-700 disabled:bg-slate-300 disabled:text-slate-600" disabled={saving || badQty || !reason || missing.length > 0} onClick={() => setEarlyAsk(true)}>
                     <AlertTriangle className="size-4.5" />{saving ? "Saving…" : `Sell anyway${units ? ` (${units})` : ""}`}
                   </Button>
                   <p className="text-center text-[12px] leading-snug text-slate-600">Use this only if the stock has arrived but isn't entered yet. Otherwise lower the quantity.</p>
-                </div>
+                </div>}
               </>
             )}
             {badQty && <Callout tone="error">Every quantity must be at least 1.</Callout>}
             {lines.length > 0 && missing.length > 0 && <Callout tone="warn">Fill in {missing.join(" and ")} to confirm.</Callout>}
             {overStock.length === 0 && (
               <Button variant={tone} size="lg" className="h-11 w-full" disabled={blocked} onClick={() => enqueue(confirm)}>
-                <Check className="size-4.5" />{saving ? "Saving…" : `Confirm ${copy.word}${units ? ` (${units})` : ""}`}
+                <Check className="size-4.5" />{saving ? "Saving…" : `${mode === "reserve" ? "Reserve" : mode === "handover" ? "Confirm hand over" : `Confirm ${copy.word}`}${units ? ` (${units})` : ""}`}
               </Button>
             )}
             {lines.length > 0 && (
@@ -654,6 +744,27 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
               <p>The sale is saved now and marked “Sold before stock was entered”. The products appear under <b>Waiting for stock in</b> on the Overview until their Stock In is entered.</p>
             </ConfirmDialog>
             <ConfirmDialog
+              open={!!conflict}
+              onOpenChange={(v) => { if (!v) { setConflict(null); focusScan(); } }}
+              title="This stock is reserved. Use it anyway?"
+              confirmLabel="Use reserved stock"
+              onConfirm={() => {
+                const c = conflict!;
+                setConflict(null);
+                enqueue(async () => { if (await post(c.items, c.early, true) && !autoSave) clearSaved(c.items); });
+              }}
+            >
+              {conflict?.held.map((h) => (
+                <div key={h.product_id} className="mb-2">
+                  <b>{h.code}</b>: taking {h.qty}, but only {Math.max(h.free, 0)} of {h.balance} {Math.max(h.free, 0) === 1 ? "is" : "are"} free. Reserved for:
+                  <ul className="list-disc pl-5">
+                    {h.held_for.map((r) => <li key={r.no}><b>{r.customer}</b>, {r.remaining} until {fmtDate(r.reserved_until)} (sales executive {r.executive})</li>)}
+                  </ul>
+                </div>
+              ))}
+              <p>Their reservation stays as it is and shows “Short” until new stock arrives. Nothing has been saved yet.</p>
+            </ConfirmDialog>
+            <ConfirmDialog
               open={clearAsk}
               onOpenChange={(v) => { setClearAsk(v); if (!v) focusScan(); }}
               title="Clear the scanned list?"
@@ -664,7 +775,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
               The {lines.length} scanned product{lines.length === 1 ? "" : "s"} will be removed from this list. Nothing has been saved, so stock does not change.
             </ConfirmDialog>
             <p className="flex items-center justify-center gap-1.5 text-center text-[12px] text-slate-500">
-              <Info className="size-3.5 shrink-0" />Stock changes only when you confirm
+              <Info className="size-3.5 shrink-0" />{mode === "reserve" ? "Reserving holds stock; the total doesn't change" : "Stock changes only when you confirm"}
             </p>
             {overStock.length === 0 && <p className="-mt-1.5 text-center text-[12px] text-slate-500">Shortcut: <Kbd>F2</Kbd></p>}
           </Card>
@@ -687,79 +798,31 @@ function Row({ k, v }: { k: string; v: string }) {
   );
 }
 
-/** The supplier / customer / location box: suggests names used before, most used
- *  first, as soon as it is clicked; typing narrows the list. A new name can
- *  always be typed. */
-function PartyInput({ value, onChange, kind, what, placeholder, invalid, onDone }: {
-  value: string;
-  onChange: (v: string) => void;
-  kind?: "supplier" | "customer" | "location";
-  what: string;
-  placeholder: string;
-  invalid: boolean;
-  onDone: () => void;
-}) {
-  const [items, setItems] = React.useState<string[]>([]);
-  const [open, setOpen] = React.useState(false);
-  const [sel, setSel] = React.useState(-1);
-  const seq = React.useRef(0);
-  const load = React.useCallback((q: string) => {
-    const my = ++seq.current;
-    api.parties(q, kind ?? "").then((r) => { if (my === seq.current) { setItems(r); setSel(-1); } }).catch(() => { /* optional */ });
-  }, [kind]);
-  React.useEffect(() => {
-    if (!open) return;
-    const t = setTimeout(() => load(value.trim()), 150);
-    return () => clearTimeout(t);
-  }, [value, open, load]);
-  const shown = items.filter((p) => p !== value);
-  const choose = (p: string) => { onChange(p); setOpen(false); onDone(); };
+/** The open reservations, one row per customer visit, to choose which one is being collected. */
+function ChooseReservation({ rows, onPick }: { rows: Reservation[]; onPick: (r: Reservation) => void }) {
+  const [q, setQ] = React.useState("");
+  const groups = [...new Map(rows.map((r) => [r.no, rows.filter((x) => x.no === r.no)])).values()];
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = groups.filter((g) => {
+    const hay = g.map((r) => `${r.customer} ${r.executive} ${r.code} ${r.description}`).join(" ").toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+  if (!rows.length) return <p className="text-[13px] text-slate-600">Nothing is reserved in this branch.</p>;
   return (
-    <div className="relative">
-      <Input
-        value={value}
-        placeholder={placeholder}
-        required
-        aria-required
-        aria-invalid={invalid}
-        aria-autocomplete="list"
-        aria-expanded={open && shown.length > 0}
-        role="combobox"
-        className={invalid ? "border-amber-400 bg-amber-50/40" : undefined}
-        autoComplete="off"
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onChange={(e) => { onChange(e.target.value); setOpen(true); }}
-        onKeyDown={(e) => {
-          if ((e.key === "ArrowDown" || e.key === "ArrowUp") && shown.length) {
-            e.preventDefault();
-            setOpen(true);
-            setSel((i) => (e.key === "ArrowDown" ? (i + 1) % shown.length : (i <= 0 ? shown.length - 1 : i - 1)));
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            if (open && sel >= 0 && shown[sel]) choose(shown[sel]);
-            else { setOpen(false); onDone(); }
-          } else if (e.key === "Escape") setOpen(false);
-        }}
-      />
-      {open && shown.length > 0 && (
-        <ul role="listbox" aria-label={`Earlier ${what} names`} className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-auto rounded-md border border-slate-200 bg-white p-1 shadow-lg">
-          <li className="px-2.5 pb-1 pt-0.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">{value.trim() ? "Matching" : "Used before"}</li>
-          {shown.map((p, i) => (
-            <li
-              key={p}
-              role="option"
-              aria-selected={i === sel}
-              onMouseDown={(e) => { e.preventDefault(); choose(p); }}
-              onMouseMove={() => sel !== i && setSel(i)}
-              title={p}
-              className={cn("cursor-pointer break-words rounded px-2.5 py-1.5 text-[13px] leading-snug", i === sel && "bg-slate-100")}
-            >
-              {p}
-            </li>
-          ))}
-        </ul>
-      )}
+    <div className="flex flex-col gap-2">
+      <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Which customer has come? Search name, sales executive or product" aria-label="Search reservations" />
+      <ul className="max-h-72 divide-y divide-slate-100 overflow-auto rounded-md border border-slate-200">
+        {shown.length === 0 && <li className="px-3 py-2 text-[13px] text-slate-500">No reservation matches “{q}”</li>}
+        {shown.map((g) => (
+          <li key={g[0].no} className="flex flex-wrap items-center gap-3 px-3 py-2 text-[13px]">
+            <span className="min-w-0 flex-1">
+              <b>{g[0].customer}</b> <span className="text-slate-500">· {g[0].executive} · until {fmtDate(g[0].reserved_until)}</span>
+              <span className="block text-slate-600">{g.map((r) => `${r.remaining} × ${r.description || r.code} (${r.code})`).join(", ")}</span>
+            </span>
+            <Button size="sm" variant="outline" onClick={() => onPick(g[0])}>Choose</Button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

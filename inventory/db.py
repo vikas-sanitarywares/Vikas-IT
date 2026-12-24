@@ -104,6 +104,37 @@ CREATE TABLE IF NOT EXISTS stock_count_items (
 );
 CREATE INDEX IF NOT EXISTS ix_count_items_count ON stock_count_items (count_id);
 CREATE INDEX IF NOT EXISTS ix_count_items_movement ON stock_count_items (movement_id);
+
+-- Stock reserved for customers (see reservations.py). reservation_moves links a
+-- reservation to the stock out entries it was collected with.
+CREATE TABLE IF NOT EXISTS reservations (
+    id             INTEGER PRIMARY KEY,
+    no             INTEGER NOT NULL,
+    branch         TEXT NOT NULL,
+    product_id     INTEGER NOT NULL REFERENCES products(id),
+    customer       TEXT NOT NULL,
+    executive      TEXT NOT NULL,
+    qty            INTEGER NOT NULL CHECK (qty > 0),
+    reserved_on    TEXT NOT NULL,
+    reserved_until TEXT NOT NULL,
+    remarks        TEXT NOT NULL DEFAULT '',
+    status         TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled')),
+    created_by     TEXT NOT NULL DEFAULT '',
+    created_at     TEXT NOT NULL,
+    updated_by     TEXT NOT NULL DEFAULT '',
+    updated_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_reservations_product ON reservations (product_id);
+CREATE INDEX IF NOT EXISTS ix_reservations_no ON reservations (no);
+
+CREATE TABLE IF NOT EXISTS reservation_moves (
+    id             INTEGER PRIMARY KEY,
+    reservation_id INTEGER NOT NULL REFERENCES reservations(id),
+    movement_id    INTEGER NOT NULL,
+    qty            INTEGER NOT NULL CHECK (qty > 0)
+);
+CREATE INDEX IF NOT EXISTS ix_reservation_moves_res ON reservation_moves (reservation_id);
+CREATE INDEX IF NOT EXISTS ix_reservation_moves_mov ON reservation_moves (movement_id);
 """
 
 # Same-day order: opening, then receipts, then issues, so a day that both
@@ -208,7 +239,7 @@ def rename_branch(conn, branch_id, name):
     conn.execute("UPDATE branches SET name = ? WHERE id = ?", (name, branch_id))
     n = conn.execute("UPDATE movements SET branch = ? WHERE lower(branch) = lower(?)", (name, old)).rowcount
     conn.execute("UPDATE users SET branch = ? WHERE lower(branch) = lower(?)", (name, old))
-    for table in ("stock_takings", "stock_counts"):
+    for table in ("stock_takings", "stock_counts", "reservations"):
         conn.execute(f"UPDATE {table} SET branch = ? WHERE lower(branch) = lower(?)", (name, old))
     return old, name, n
 
@@ -226,6 +257,8 @@ def delete_branch(conn, branch_id):
                          "Only a branch with none of either can be removed.")
     if conn.execute("SELECT COUNT(*) FROM stock_counts WHERE lower(branch) = lower(?)", (row["name"],)).fetchone()[0]:
         raise ValueError(f"{row['name']} has stock counts or drafts, so it can't be removed")
+    if conn.execute("SELECT COUNT(*) FROM reservations WHERE lower(branch) = lower(?)", (row["name"],)).fetchone()[0]:
+        raise ValueError(f"{row['name']} has stock reservations, so it can't be removed")
     conn.execute("DELETE FROM stock_takings WHERE lower(branch) = lower(?)", (row["name"],))
     conn.execute("DELETE FROM branches WHERE id = ?", (branch_id,))
     return row["name"]
@@ -602,7 +635,9 @@ def set_opening(conn, product_id, date, qty, note="", branch=None):
 
 def _uncount(conn, movement_ids):
     """Mark count results whose stock entry is being deleted: they stay in the
-    count history but no longer add up with other racks."""
+    count history but no longer add up with other racks. A stock out that
+    collected a reservation gives the reserved quantity back to it."""
+    conn.execute(f"DELETE FROM reservation_moves WHERE movement_id IN ({', '.join('?' * len(movement_ids))})", movement_ids)
     conn.execute(f"UPDATE stock_count_items SET removed = 1, movement_id = NULL "
                  f"WHERE movement_id IN ({', '.join('?' * len(movement_ids))})", movement_ids)
 
@@ -668,8 +703,8 @@ def stock_by_branch(conn, product_id):
 
 
 def products_with_entries(conn):
-    """Ids of products that have any stock entry, in any branch."""
-    return {r[0] for r in conn.execute("SELECT DISTINCT product_id FROM movements").fetchall()}
+    """Ids of products that have any stock entry or reservation, in any branch."""
+    return {r[0] for r in conn.execute("SELECT product_id FROM movements UNION SELECT product_id FROM reservations").fetchall()}
 
 
 def delete_products(conn, ids):

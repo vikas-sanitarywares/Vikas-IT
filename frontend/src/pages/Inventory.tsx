@@ -9,6 +9,7 @@ import { Badge, Card, Checkbox, Code, EmptyState, ErrorState, Input, Loading } f
 import { ConfirmDialog, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger, Select } from "@/components/ui/overlays";
 import { TD, TH } from "@/components/ui/table";
 import { ProductFormDialog, StockBadge } from "@/components/products";
+import { ProductReservationsDialog, StockWithReserved } from "@/components/reservations";
 import { api, type Product } from "@/lib/api";
 import { useProducts, useRefreshStock } from "@/lib/queries";
 import { useAuth } from "@/components/AuthGate";
@@ -33,7 +34,7 @@ const COLS: Col[] = [
   { id: "opening", label: "Opening", right: true, sort: num("opening") },
   { id: "stock_in", label: "Stock in", right: true, sort: num("stock_in") },
   { id: "stock_out", label: "Stock out", right: true, sort: num("stock_out") },
-  { id: "balance", label: "Available", right: true, sort: num("balance") },
+  { id: "balance", label: "Stock / reserved", right: true, sort: num("balance") },
   { id: "status", label: "Status", width: "w-32" },
 ];
 const VIS_KEY = "inventory-hidden-columns";
@@ -57,6 +58,7 @@ export default function Inventory() {
   React.useEffect(() => localStorage.setItem(VIS_KEY, JSON.stringify(hidden)), [hidden]);
   const [pageSize, setPageSize] = React.useState(25);
   const [editing, setEditing] = React.useState<Product | null>(null);
+  const [reservedOf, setReservedOf] = React.useState<Product | null>(null);
   const [adding, setAdding] = React.useState(false);
 
   // Admin: delete products that have no stock entries (a wrong code added by mistake).
@@ -87,6 +89,7 @@ export default function Inventory() {
       if (brand && p.brand !== brand) return false;
       if (stock === "in" && p.balance <= 0) return false;
       if (stock === "out" && p.balance > 0) return false;
+      if (stock === "reserved" && !p.reserved) return false;
       const hay = `${p.code} ${p.description}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
@@ -134,7 +137,7 @@ export default function Inventory() {
       case "opening": return <span className={p.opening ? "" : "text-slate-400"}>{p.opening}</span>;
       case "stock_in": return <span className={p.stock_in ? "text-in" : "text-slate-400"}>{p.stock_in}</span>;
       case "stock_out": return <span className={p.stock_out ? "text-out" : "text-slate-400"}>{p.stock_out}</span>;
-      case "balance": return <span className={cn("font-semibold", p.balance > 0 ? "text-slate-900" : "text-slate-400")}>{p.balance}</span>;
+      case "balance": return <span className={cn("font-semibold", p.balance > 0 ? "text-slate-900" : "text-slate-400")}><StockWithReserved p={p} onOpen={isViewer ? undefined : setReservedOf} /></span>;
       case "status": return <StockBadge balance={p.balance} />;
     }
   };
@@ -160,7 +163,7 @@ export default function Inventory() {
           <Select ariaLabel="Brand" prefix="Brand:" className="w-44" value={brand} onValueChange={(v) => setParam("brand", v)}
             options={[{ value: "", label: "All" }, ...brands.map((b) => ({ value: b, label: b }))]} />
           <Select ariaLabel="Stock" prefix="Stock:" className="w-44" value={stock} onValueChange={(v) => setParam("stock", v)}
-            options={[{ value: "", label: "All" }, { value: "in", label: "In stock" }, { value: "out", label: "Out of stock" }]} />
+            options={[{ value: "", label: "All" }, { value: "in", label: "In stock" }, { value: "out", label: "Out of stock" }, { value: "reserved", label: "Reserved" }]} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline"><Columns3 />Columns</Button>
@@ -272,6 +275,7 @@ export default function Inventory() {
         <p className="mt-2 text-slate-600">Only products with no stock entries can be deleted; any that have entries are kept.</p>
       </ConfirmDialog>
       <ProductFormDialog open={!!editing} onOpenChange={(v) => !v && setEditing(null)} product={editing} />
+      {reservedOf && <ProductReservationsDialog product={reservedOf} onClose={() => setReservedOf(null)} />}
       <ProductFormDialog open={adding} onOpenChange={setAdding} onSaved={(p) => navigate(`/inventory/${p.id}`)} />
     </>
   );

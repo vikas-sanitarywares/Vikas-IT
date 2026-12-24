@@ -1,8 +1,8 @@
 import * as React from "react";
 import { Navigate, NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowDownToLine, ArrowUpFromLine, Check, ClipboardCheck, ClipboardList, ChevronRight, ChevronsUpDown, History, KeyRound, LayoutDashboard, Layers, LogOut, MapPin, Package, Settings, AlertTriangle, RotateCw } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Check, ClipboardCheck, ClipboardList, ChevronRight, ChevronsUpDown, History, KeyRound, LayoutDashboard, Layers, LogOut, MapPin, Package, Settings, AlertTriangle, BookmarkCheck, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useConfig } from "@/lib/queries";
+import { useConfig, useReservations } from "@/lib/queries";
 import { EXPECTED_API_VERSION } from "@/lib/api";
 import { useMovementStore } from "@/lib/movement";
 import { Button } from "./ui/button";
@@ -17,6 +17,7 @@ const NAV = [
   { title: "Stock operations", items: [
     { to: "/stock-in", label: "Stock In", icon: ArrowDownToLine, tone: "in" as const, dir: "IN" as const },
     { to: "/stock-out", label: "Stock Out", icon: ArrowUpFromLine, tone: "out" as const, dir: "OUT" as const },
+    { to: "/reservations", label: "Reservations", icon: BookmarkCheck },
     { to: "/stock-count", label: "Stock count", icon: ClipboardCheck, end: true },
     { to: "/stock-count/history", label: "Stock count history", icon: ClipboardList },
     { to: "/history", label: "Movement History", icon: History },
@@ -28,6 +29,7 @@ function Sidebar() {
   const config = useConfig();
   const drafts = useMovementStore((s) => s.drafts);
   const { isViewer } = useAuth();
+  const overdue = useReservations({ state: "overdue" }, !isViewer).data?.length ?? 0;
   const nav = isViewer ? [{ title: "Main", items: NAV[0].items.filter((i) => i.to === "/inventory") }] : NAV;
   return (
     <aside className="no-print sticky top-0 flex h-screen w-[232px] shrink-0 flex-col gap-5 border-r border-slate-200 bg-white px-2.5 py-3.5">
@@ -58,6 +60,11 @@ function Sidebar() {
               >
                 <it.icon className={cn("size-4", "tone" in it && it.tone === "in" && "text-in", "tone" in it && it.tone === "out" && "text-out")} />
                 <span className="flex-1">{it.label}</span>
+                {it.to === "/reservations" && overdue > 0 && (
+                  <span title={`${overdue} past the reserved date: continue or release?`} className="rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800">
+                    {overdue}
+                  </span>
+                )}
                 {pending > 0 && (
                   <span title={`${pending} scanned, not confirmed yet`} className="rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800">
                     {pending}

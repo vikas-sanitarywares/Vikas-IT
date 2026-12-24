@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, Code, EmptyState, ErrorState, Loading } from "@/components/ui/primitives";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ProductName, ProductPicker, ReasonText } from "@/components/products";
+import { OverdueReservations } from "@/components/reservations";
 import { useSummary } from "@/lib/queries";
 import { useAuth } from "@/components/AuthGate";
 import { cn, fmtDate, fmtNum } from "@/lib/utils";
@@ -34,6 +35,7 @@ export default function Overview() {
     <>
       <PageHeader crumbs={[{ label: "Overview" }]} />
       <PageBody>
+        <OverdueReservations />
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <Stat label="Registered products" value={s?.products} sub="In the stock master" icon={Package} />
           <Stat label="Units in stock" value={s?.stock.units} sub={s ? `Across ${fmtNum(s.stock.products)} product${s.stock.products === 1 ? "" : "s"} with stock` : "…"} icon={Boxes} />
