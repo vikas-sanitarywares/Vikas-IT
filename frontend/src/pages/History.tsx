@@ -25,7 +25,7 @@ export default function HistoryPage() {
   const [params, setParams] = useSearchParams();
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
-  const type = params.get("type") ?? "";
+  const type = ["IN", "OUT", "COUNT"].find((t) => t === params.get("type")) ?? "";
   const q = params.get("q") ?? "";
   const page = Math.max(1, parseInt(params.get("page") ?? "1", 10));
   const set = (k: string, v: string) =>
@@ -113,7 +113,7 @@ export default function HistoryPage() {
     const t = setTimeout(() => window.print(), 50);
     return () => { clearTimeout(t); window.removeEventListener("afterprint", done); };
   }, [printRows]);
-  const shown = type === "IN" ? "Stock in only" : type === "OUT" ? "Stock out only" : type === "EARLY" ? "Sold before stock-in only" : type === "COUNT" ? "Stock counts only" : "All movements";
+  const shown = type === "IN" ? "Stock in only" : type === "OUT" ? "Stock out only" : type === "COUNT" ? "Stock counts only" : "All movements";
 
   return (
     <>
@@ -140,7 +140,6 @@ export default function HistoryPage() {
               { value: "", label: "All" },
               { value: "IN", label: <><ArrowDownToLine />In</>, tone: "in" },
               { value: "OUT", label: <><ArrowUpFromLine />Out</>, tone: "out" },
-              { value: "EARLY", label: "Sold before stock-in" },
               { value: "COUNT", label: "Stock count" },
             ]}
           />
