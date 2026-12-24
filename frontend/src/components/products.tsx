@@ -1,6 +1,6 @@
 // Shared product pieces: search box, add / edit dialog, unknown-barcode dialog.
 import * as React from "react";
-import { Search, ScanBarcode, Link2, Plus, X } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, BookmarkCheck, BookmarkX, Search, ScanBarcode, Link2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError, type Movement, type Product } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -28,7 +28,7 @@ export function StockBadge({ balance }: { balance: number }) {
   );
 }
 
-export function ReasonText({ m }: { m: Pick<Movement, "type" | "reason" | "early" | "counted"> }) {
+export function ReasonText({ m }: { m: Pick<Movement, "type" | "reason" | "early" | "counted" | "handed_over"> }) {
   if (m.type === "OPENING") return <Badge tone="blue">Opening stock</Badge>;
   if (m.reason === "Stock count") {
     return (
@@ -38,16 +38,36 @@ export function ReasonText({ m }: { m: Pick<Movement, "type" | "reason" | "early
       </span>
     );
   }
+  if (isReservation(m)) return <Badge tone={m.type === "RESERVED" ? "blue" : undefined}>{m.reason}</Badge>;
   const reason = !m.reason
     ? <span className="text-slate-400" title="Recorded without a reason (imported or older entry)">—</span>
     : <Badge tone={m.type === "IN" ? "in" : "out"}>{m.reason}</Badge>;
-  if (!m.early) return reason;
+  if (!m.early && !m.handed_over) return reason;
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       {reason}
-      <EarlyBadge />
+      {m.early && <EarlyBadge />}
+      {m.handed_over && <Badge tone="blue" title="This stock was reserved for the customer and handed over">Reserved stock</Badge>}
     </span>
   );
+}
+
+/** Stock being reserved or released: shown in the history, but no stock moves. */
+export const isReservation = (m: Pick<Movement, "type">) => m.type === "RESERVED" || m.type === "RELEASED";
+
+export function MovementDirection({ m }: { m: Pick<Movement, "type"> }) {
+  const [Icon, label, tone] =
+    m.type === "RESERVED" ? [BookmarkCheck, "Reserved", "text-amber-700"] as const
+    : m.type === "RELEASED" ? [BookmarkX, "Released", "text-slate-500"] as const
+    : m.type === "OUT" ? [ArrowUpFromLine, "Out", "text-out"] as const
+    : [ArrowDownToLine, "In", "text-in"] as const;
+  return <span className={cn("inline-flex items-center gap-1 text-[12.5px] font-medium", tone)}><Icon className="size-3.5" />{label}</span>;
+}
+
+/** + in, − out; a plain number for reservations, because the total doesn't change. */
+export function MovementQty({ m }: { m: Pick<Movement, "type" | "qty"> }) {
+  if (isReservation(m)) return <span className="font-medium text-slate-500" title="Stock total not changed">{m.qty}</span>;
+  return <span className={cn("font-semibold", m.type === "OUT" ? "text-out" : "text-in")}>{m.type === "OUT" ? "−" : "+"}{m.qty}</span>;
 }
 
 /** Marks a sale made before its stock was entered. */

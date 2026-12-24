@@ -135,6 +135,21 @@ CREATE TABLE IF NOT EXISTS reservation_moves (
 );
 CREATE INDEX IF NOT EXISTS ix_reservation_moves_res ON reservation_moves (reservation_id);
 CREATE INDEX IF NOT EXISTS ix_reservation_moves_mov ON reservation_moves (movement_id);
+
+-- What happened to a reservation, for Movement History: reserved or released,
+-- how many and when. (Collected quantities are the stock out entries themselves.)
+CREATE TABLE IF NOT EXISTS reservation_log (
+    id             INTEGER PRIMARY KEY,
+    reservation_id INTEGER NOT NULL REFERENCES reservations(id),
+    seq            INTEGER NOT NULL,
+    date           TEXT NOT NULL,
+    kind           TEXT NOT NULL CHECK (kind IN ('RESERVED','RELEASED')),
+    qty            INTEGER NOT NULL CHECK (qty > 0),
+    note           TEXT NOT NULL DEFAULT '',
+    done_by        TEXT NOT NULL DEFAULT '',
+    created_at     TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_reservation_log_seq ON reservation_log (reservation_id, seq);
 """
 
 # Same-day order: opening, then receipts, then issues, so a day that both
@@ -155,6 +170,17 @@ EARLY_NOTE = "Sold before stock was entered"
 
 # Signed quantity: opening and stock in add, stock out subtracts.
 SIGNED = "CASE m.type WHEN 'OUT' THEN -m.qty ELSE m.qty END"
+
+# Was this stock out the collection of a reservation? Needs alias m.
+HANDED = "EXISTS (SELECT 1 FROM reservation_moves t WHERE t.movement_id = m.id) AS handed_over"
+# Movement History also shows stock being reserved and released. Those rows have
+# types of their own and negative ids: they move no stock and can't be deleted.
+HISTORY = """(SELECT id, product_id, date, type, qty, voucher_no, branch, party, note, created_at, '' AS executive
+              FROM movements
+              UNION ALL
+              SELECT -l.id, r.product_id, l.date, l.kind, l.qty, '', r.branch, r.customer, l.note, l.created_at, r.executive
+              FROM reservation_log l JOIN reservations r ON r.id = l.reservation_id)"""
+RESERVE_REASON = {"RESERVED": "Reserved", "RELEASED": "Reservation released"}
 
 # Branches. Stock is kept per branch, using the existing movements.branch
 # column. Older entries saved without a branch belong to the default branch;
@@ -753,7 +779,8 @@ def units_in_stock(conn, branch=None):
 
 def list_movements(conn, date_from=None, date_to=None, product_id=None, type_=None, q="",
                    limit=50, offset=0, branch=None):
-    """Movements across all products, newest first, for Movement History."""
+    """Movements across all products, newest first, for Movement History,
+    with stock reserved and released (type RESERVED / RELEASED) in between."""
     bw, args = where_branch(branch)
     where = ["1=1" + bw]
     if date_from:
@@ -768,16 +795,18 @@ def list_movements(conn, date_from=None, date_to=None, product_id=None, type_=No
         where.append(f"m.type = 'OUT' AND NOT {IS_COUNT}")
     elif type_ == "COUNT":
         where.append(IS_COUNT)
+    elif type_ == "RESERVE":   # reserved, released, and handed over
+        where.append("(m.type IN ('RESERVED','RELEASED') OR EXISTS (SELECT 1 FROM reservation_moves t WHERE t.movement_id = m.id))")
     elif type_ == "EARLY":
         where.append("m.type = 'OUT' AND m.note LIKE ?"); args.append(f"%{SEP}{EARLY_NOTE}%")
     for word in (q or "").split():
-        where.append("(p.code LIKE ? OR p.description LIKE ? OR m.party LIKE ? OR m.voucher_no LIKE ?)")
-        args += [f"%{word}%"] * 4
+        where.append("(p.code LIKE ? OR p.description LIKE ? OR m.party LIKE ? OR m.voucher_no LIKE ? OR m.executive LIKE ?)")
+        args += [f"%{word}%"] * 5
     w = ("WHERE " + " AND ".join(where)) if where else ""
-    base = f"FROM movements m JOIN products p ON p.id = m.product_id {w}"
+    base = f"FROM {HISTORY} m JOIN products p ON p.id = m.product_id {w}"
     total = conn.execute(f"SELECT COUNT(*) {base}", args).fetchone()[0]
     rows = conn.execute(
-        f"SELECT m.*, p.code, p.description {base} ORDER BY m.date DESC, m.id DESC LIMIT ? OFFSET ?",
+        f"SELECT m.*, {HANDED}, p.code, p.description {base} ORDER BY m.date DESC, m.created_at DESC, m.id DESC LIMIT ? OFFSET ?",
         args + [limit, offset]).fetchall()
     return {"total": total, "rows": [with_reason(r) for r in rows]}
 
@@ -875,6 +904,8 @@ def split_note(type_, note):
 def with_reason(row):
     d = dict(row)
     d["reason"], d["remarks"] = split_note(d["type"], d.get("note"))
+    d["reason"] = RESERVE_REASON.get(d["type"], d["reason"])
+    d["handed_over"] = bool(d.get("handed_over"))
     if "branch" in d:
         d["branch"] = d["branch"] or DEFAULT_BRANCH
     # Sales made before their stock was entered carry a mark in the remarks:
@@ -949,7 +980,7 @@ def ledger(conn, product_id, date_from=None, date_to=None, type_=None, branch=No
     """
     bf = balance(conn, product_id, before=date_from, branch=branch) if date_from else 0
     bw, ba = where_branch(branch)
-    sql = f"SELECT m.* FROM movements m WHERE product_id = ?{bw}"
+    sql = f"SELECT m.*, {HANDED} FROM movements m WHERE product_id = ?{bw}"
     args = [product_id] + ba
     if date_from:
         sql += " AND date >= ?"

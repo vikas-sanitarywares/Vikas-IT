@@ -113,6 +113,30 @@ def _need_free(conn, product_id, branch, extra, held):
         raise db.StockError(f"Only {free} of {code} free to reserve at {branch}: {bal} in stock, {reserved} already reserved")
 
 
+def _log(conn, rid, kind, qty, note, user, at=None):
+    seq = conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM reservation_log WHERE reservation_id = ?", (rid,)).fetchone()[0]
+    at = at or _now()
+    conn.execute("INSERT INTO reservation_log (reservation_id, seq, date, kind, qty, note, done_by, created_at) "
+                 "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING", (rid, seq, at[:10], kind, qty, note, user, at))
+
+
+def _until_note(until, remarks=""):
+    return f"Until {dt.date.fromisoformat(until).strftime('%d-%m-%Y')}" + (f" · {remarks}" if remarks else "")
+
+
+def backfill(conn):
+    """Reservations made before there was a log: write what is known about them, once."""
+    rows = conn.execute(f"SELECT r.*, {TAKEN} AS taken FROM reservations r WHERE NOT EXISTS "
+                        "(SELECT 1 FROM reservation_log l WHERE l.reservation_id = r.id) ORDER BY r.id").fetchall()
+    if not rows:
+        return
+    with db.tx(conn):
+        for r in rows:
+            _log(conn, r["id"], "RESERVED", r["qty"], _until_note(r["reserved_until"], r["remarks"]), r["created_by"], r["created_at"])
+            if r["status"] == "cancelled" and r["qty"] > r["taken"]:
+                _log(conn, r["id"], "RELEASED", r["qty"] - r["taken"], "Cancelled", r["updated_by"], r["updated_at"])
+
+
 def create(conn, branch, items, customer, executive, until, remarks, user):
     """Reserve one or more products for a customer. Returns the reservation number."""
     customer, executive = _name(customer, "Customer"), _name(executive, "Sales executive")
@@ -135,6 +159,7 @@ def create(conn, branch, items, customer, executive, until, remarks, user):
             "remarks, status, created_by, created_at, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?,'active',?,?,?,?)",
             (no or 0, branch, pid, customer, executive, qty, _today(), until, str(remarks or "").strip(),
              user, _now(), user, _now())).lastrowid
+        _log(conn, rid, "RESERVED", qty, _until_note(until, str(remarks or "").strip()), user)
         if no is None:   # numbered by its first line, so two people can never get the same number
             no = rid
             conn.execute("UPDATE reservations SET no = ? WHERE id = ?", (no, rid))
@@ -169,13 +194,17 @@ def edit(conn, rid, branch, values, user):
     remarks = str(values.get("remarks", row["remarks"]) or "").strip()
     conn.execute("UPDATE reservations SET qty = ?, reserved_until = ?, remarks = ?, updated_by = ?, updated_at = ? WHERE id = ?",
                  (qty, until, remarks, user, _now(), rid))
+    if qty != row["qty"]:
+        _log(conn, rid, "RESERVED" if qty > row["qty"] else "RELEASED", abs(qty - row["qty"]),
+             f"Changed from {row['qty']} to {qty}", user)
     # The names belong to the whole reservation, not to one of its products.
     conn.execute("UPDATE reservations SET customer = ?, executive = ? WHERE no = ?", (customer, executive, row["no"]))
 
 
 def cancel(conn, rid, branch, user):
     """Release what is still held. What was already collected stays recorded."""
-    _open_row(conn, rid, branch)
+    row = _open_row(conn, rid, branch)
+    _log(conn, rid, "RELEASED", row["qty"] - row["taken"], "Cancelled", user)
     conn.execute("UPDATE reservations SET status = 'cancelled', updated_by = ?, updated_at = ? WHERE id = ?",
                  (user, _now(), rid))
 

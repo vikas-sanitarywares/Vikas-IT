@@ -23,7 +23,7 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 8
+API_VERSION = 9
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
@@ -53,6 +53,7 @@ def create_app(db_path=None):
     c0 = db.migrate(app.config["DB_PATH"])
     auth.migrate(c0)
     db.seed_branches(c0)
+    reservations.backfill(c0)
     if getattr(c0, "is_pg", False):
         kept.conn = c0   # reuse the start-up connection for the first request
     else:
@@ -131,7 +132,7 @@ def create_app(db_path=None):
         return jsonify(products=db.count_products(conn()), today=today, branch=b or "",
                        moved_today=db.today_totals(conn(), today, b),
                        stock=db.units_in_stock(conn(), b),
-                       recent=db.recent_movements(conn(), int(request.args.get("limit", 8)), branch=b),
+                       recent=db.list_movements(conn(), limit=int(request.args.get("limit", 8)), branch=b)["rows"],
                        waiting=db.waiting_for_stock_in(conn(), b))
 
     @app.get("/api/waiting")
@@ -226,7 +227,7 @@ def create_app(db_path=None):
         data = db.list_movements(conn(), f, t, None, ty, q, 100000, 0, branch())
         fmt = lambda d: dt.date.fromisoformat(d).strftime("%d-%m-%Y") if d else "-"
         shown = {"IN": "Stock in only", "OUT": "Stock out only", "EARLY": "Sold before stock-in only",
-                 "COUNT": "Stock counts only"}.get(ty, "All movements")
+                 "COUNT": "Stock counts only", "RESERVE": "Reservations only"}.get(ty, "All movements")
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "Movement History"
@@ -234,7 +235,7 @@ def create_app(db_path=None):
         ws.append(["Movement History"])
         ws.append([f"From: {fmt(f)} To: {fmt(t)}    {shown}" + (f"    Search: {q.strip()}" if q.strip() else "")])
         ws.append(["SNo", "Date", "Voucher No", "Branch", "Party", "Product Code", "Product Description",
-                   "Reason", "Receipts Quantity", "Issues Quantity", "Remarks"])
+                   "Reason", "Receipts Quantity", "Issues Quantity", "Remarks", "Reserved / Released"])
         for r in range(1, 6):
             ws.cell(r, 1).font = Font(bold=True)
         for cell in ws[5]:
@@ -243,23 +244,28 @@ def create_app(db_path=None):
         # Oldest first, like a register.
         for n, m in enumerate(reversed(data["rows"]), start=1):
             out = m["type"] == "OUT"
-            rec += 0 if out else m["qty"]
+            held = {"RESERVED": m["qty"], "RELEASED": -m["qty"]}.get(m["type"])   # moves no stock
+            rec += 0 if out or held else m["qty"]
             iss += m["qty"] if out else 0
             reason = "Opening stock" if m["type"] == "OPENING" else (m["reason"] or "")
             if m.get("early"):
                 reason += " (sold before stock-in)"
+            if m["handed_over"]:
+                reason += " (reserved stock)"
             remarks = m["remarks"]
             if m.get("counted") is not None:
                 remarks = f"Counted {m['counted']}, register showed {m['register']}" + (f" · {remarks}" if remarks else "")
+            if held:
+                remarks = f"Sales executive: {m['executive']} · {remarks}"
             ws.append([n, dt.date.fromisoformat(m["date"]), m["voucher_no"], m["branch"], m["party"],
                        m["code"], m["description"], reason,
-                       None if out else m["qty"], m["qty"] if out else None, remarks])
-        ws.append([None, None, None, None, None, None, None, "Total", rec, iss, None])
+                       None if out or held else m["qty"], m["qty"] if out else None, remarks, held])
+        ws.append([None, None, None, None, None, None, None, "Total", rec, iss, None, None])
         for cell in ws[ws.max_row]:
             cell.font = Font(bold=True)
         for row in ws.iter_rows(min_row=6, min_col=2, max_col=2):
             row[0].number_format = "DD-MM-YYYY"
-        for col, w in zip("ABCDEFGHIJK", (6, 12, 12, 12, 28, 16, 40, 26, 12, 12, 30)):
+        for col, w in zip("ABCDEFGHIJKL", (6, 12, 12, 12, 28, 16, 40, 26, 12, 12, 34, 12)):
             ws.column_dimensions[col].width = w
         buf = io.BytesIO()
         wb.save(buf)

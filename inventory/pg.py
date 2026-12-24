@@ -160,12 +160,27 @@ CREATE TABLE IF NOT EXISTS reservation_moves (
 CREATE INDEX IF NOT EXISTS ix_reservation_moves_res ON reservation_moves (reservation_id);
 CREATE INDEX IF NOT EXISTS ix_reservation_moves_mov ON reservation_moves (movement_id);
 
+-- What happened to a reservation, for Movement History: reserved or released,
+-- how many and when. (Collected quantities are the stock out entries themselves.)
+CREATE TABLE IF NOT EXISTS reservation_log (
+    id             BIGSERIAL PRIMARY KEY,
+    reservation_id BIGINT NOT NULL REFERENCES reservations(id),
+    seq            INTEGER NOT NULL,
+    date           TEXT NOT NULL,
+    kind           TEXT NOT NULL CHECK (kind IN ('RESERVED','RELEASED')),
+    qty            INTEGER NOT NULL CHECK (qty > 0),
+    note           TEXT NOT NULL DEFAULT '',
+    done_by        TEXT NOT NULL DEFAULT '',
+    created_at     TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_reservation_log_seq ON reservation_log (reservation_id, seq);
+
 -- Like the other tables on Supabase: closed to its public API. The app connects
 -- as the owner, which this does not limit.
 DO $$ DECLARE t regclass; BEGIN
     FOR t IN SELECT oid FROM pg_class WHERE NOT relrowsecurity AND oid IN
         ('stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass, 'view_only'::regclass,
-         'reservations'::regclass, 'reservation_moves'::regclass) LOOP
+         'reservations'::regclass, 'reservation_moves'::regclass, 'reservation_log'::regclass) LOOP
         EXECUTE 'ALTER TABLE ' || t || ' ENABLE ROW LEVEL SECURITY';
     END LOOP;
 END $$;
@@ -174,7 +189,7 @@ END $$;
 # Tables with an id column, so an INSERT can report the new row's id.
 ID_TABLES = {"products", "movements", "users", "sessions", "branches",
              "stock_takings", "stock_counts", "stock_count_items",
-             "reservations", "reservation_moves"}
+             "reservations", "reservation_moves", "reservation_log"}
 _INSERT = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.IGNORECASE)
 
 

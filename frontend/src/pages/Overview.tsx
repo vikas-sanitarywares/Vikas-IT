@@ -5,7 +5,7 @@ import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, Code, EmptyState, ErrorState, Loading } from "@/components/ui/primitives";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { ProductName, ProductPicker, ReasonText } from "@/components/products";
+import { MovementDirection, MovementQty, ProductName, ProductPicker, ReasonText } from "@/components/products";
 import { OverdueReservations } from "@/components/reservations";
 import { useSummary } from "@/lib/queries";
 import { useAuth } from "@/components/AuthGate";
@@ -115,7 +115,6 @@ export default function Overview() {
               </THead>
               <TBody>
                 {s!.recent.map((m) => {
-                  const out = m.type === "OUT";
                   return (
                     <TR key={m.id} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/inventory/${m.product_id}`)}>
                       <TD className="whitespace-nowrap text-slate-600 tabular">{fmtDate(m.date)}</TD>
@@ -123,13 +122,10 @@ export default function Overview() {
                       <TD><Code>{m.code}</Code></TD>
                       {!branch && <TD>{m.branch}</TD>}
                       <TD>
-                        <span className={cn("inline-flex items-center gap-1 text-[12.5px] font-medium", out ? "text-out" : "text-in")}>
-                          {out ? <ArrowUpFromLine className="size-3.5" /> : <ArrowDownToLine className="size-3.5" />}
-                          {out ? "Out" : "In"}
-                        </span>
+                        <MovementDirection m={m} />
                       </TD>
                       <TD><ReasonText m={m} /></TD>
-                      <TD align="right" className={cn("font-semibold", out ? "text-out" : "text-in")}>{out ? "−" : "+"}{m.qty}</TD>
+                      <TD align="right"><MovementQty m={m} /></TD>
                       <TD className="max-w-64 truncate text-slate-600" title={m.party}>
                         {m.party || <span className="text-slate-400">—</span>}
                         {m.voucher_no && <span className="text-slate-400"> · {m.voucher_no}</span>}

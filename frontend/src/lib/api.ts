@@ -2,10 +2,11 @@
 import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 8;
+export const EXPECTED_API_VERSION = 9;
 
 export type Direction = "IN" | "OUT";
-export type MovementType = "OPENING" | Direction;
+/** RESERVED / RELEASED appear in Movement History only: they move no stock. */
+export type MovementType = "OPENING" | Direction | "RESERVED" | "RELEASED";
 
 export interface Config {
   shop: string;
@@ -55,6 +56,10 @@ export interface Movement {
   remarks: string;
   /** A sale made before its stock was entered ("Sell anyway"). */
   early?: boolean;
+  /** A stock out that collected a reservation. */
+  handed_over?: boolean;
+  /** Reservation rows: the sales executive. */
+  executive?: string;
   /** A stock count: the figure counted, and what the register showed before it. */
   counted?: number;
   register?: number;

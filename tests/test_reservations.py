@@ -189,3 +189,51 @@ def test_report_and_suggestions(client):
     assert [d[1] for d in data[5:7]] == ["Meera", "Ravi"] and data[7][8:10] == ("Total", 6)
     assert set(client.get("/api/parties?kind=executive").json) == {"Ravi", "Meera"}
     assert "Biju" in client.get("/api/parties?kind=customer&q=bij").json
+
+
+def test_movement_history_shows_reservations(client):
+    a = setup(client)
+    no = reserve(client, [(a, 10)], reserved_until=day(5)).json["no"]
+    rid = rows(client)[0]["id"]
+    client.patch(f"/api/reservations/{rid}", json={"qty": 6})
+    client.patch(f"/api/reservations/{rid}", json={"qty": 8, "customer": "Anil K"})
+    out = move(client, "OUT", D, [{"product_id": a, "qty": 3}], reservation=no).json["ids"][0]
+    client.post(f"/api/reservations/{rid}/cancel")
+    h = client.get("/api/movements").json
+    assert h["total"] == 6 and h["total"] == len(h["rows"])
+    seen = sorted((m["type"], m["qty"], m["handed_over"]) for m in h["rows"])
+    assert seen == [("IN", 20, False), ("OUT", 3, True), ("RELEASED", 4, False), ("RELEASED", 5, False),
+                    ("RESERVED", 2, False), ("RESERVED", 10, False)]
+    made = next(m for m in h["rows"] if m["qty"] == 10)
+    assert (made["reason"], made["party"], made["executive"]) == ("Reserved", "Anil K", "Ravi")
+    assert dt.date.fromisoformat(day(5)).strftime("%d-%m-%Y") in made["remarks"]
+    total = lambda **q: client.get("/api/movements", query_string=q).json["total"]
+    assert (total(type="IN"), total(type="OUT"), total(type="RESERVE"), total(q="ravi")) == (1, 1, 5, 4)
+    # The ledger and the balance hold only real stock movements.
+    led = client.get(f"/api/ledger?product_id={a}").json
+    assert len(led["rows"]) == 2 and led["closing"] == 17 and led["rows"][1]["handed_over"]
+    # Excel: not in the receipts / issues totals.
+    data = list(openpyxl.load_workbook(io.BytesIO(client.get("/api/movements.xlsx").data)).active.values)
+    assert data[-1][7:10] == ("Total", 20, 3)
+    assert [d[11] for d in data[5:-1] if d[11]].count(10) == 1
+    # Reservation rows can't be deleted from the history.
+    assert client.delete(f"/api/movements/{made['id']}").status_code >= 400
+    client.delete(f"/api/movements/{out}")
+    assert total() == 5
+
+
+def test_reservations_made_before_the_log(client):
+    a = setup(client)
+    reserve(client, [(a, 4)])
+    reserve(client, [(a, 2)])
+    client.post(f"/api/reservations/{rows(client)[0]['id']}/cancel")
+    from inventory import reservations
+    c = db.connect(client.application.config["DB_PATH"])
+    c.execute("DELETE FROM reservation_log")
+    c.commit()
+    reservations.backfill(c)
+    reservations.backfill(c)
+    c.commit()
+    c.close()
+    h = client.get("/api/movements?type=RESERVE").json["rows"]
+    assert sorted((m["type"], m["qty"]) for m in h) == [("RELEASED", 2), ("RESERVED", 2), ("RESERVED", 4)]

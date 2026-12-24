@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, Checkbox, Code, EmptyState, ErrorState, Field, Input, Loading, Segmented } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/overlays";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { ProductName, ReasonText } from "@/components/products";
+import { isReservation, MovementDirection, MovementQty, ProductName, ReasonText } from "@/components/products";
 import { api, type History } from "@/lib/api";
 import { useConfig, useRefreshStock } from "@/lib/queries";
 import { useAuth } from "@/components/AuthGate";
@@ -25,7 +25,7 @@ export default function HistoryPage() {
   const [params, setParams] = useSearchParams();
   const from = params.get("from") ?? "";
   const to = params.get("to") ?? "";
-  const type = ["IN", "OUT", "COUNT"].find((t) => t === params.get("type")) ?? "";
+  const type = ["IN", "OUT", "RESERVE", "COUNT"].find((t) => t === params.get("type")) ?? "";
   const q = params.get("q") ?? "";
   const page = Math.max(1, parseInt(params.get("page") ?? "1", 10));
   const set = (k: string, v: string) =>
@@ -57,7 +57,8 @@ export default function HistoryPage() {
     if (n.has(m.id)) n.delete(m.id); else n.set(m.id, { code: m.code, type: m.type, qty: m.qty });
     return n;
   });
-  const pageRows = history.data?.rows ?? [];
+  // Reservation rows are a log, not stock entries: they can't be ticked or deleted.
+  const pageRows = (history.data?.rows ?? []).filter((m) => !isReservation(m));
   const pageAll = pageRows.length > 0 && pageRows.every((m) => picked.has(m.id));
   const togglePage = () => setPicked((s) => {
     const n = new Map(s);
@@ -68,10 +69,12 @@ export default function HistoryPage() {
     setSelectingAll(true);
     try {
       const n = new Map<number, { code?: string; type: string; qty: number }>();
+      let read = 0;
       for (let offset = 0; ; offset += 5000) {
         const r = await api.history({ from, to, type, q, limit: 5000, offset });
-        for (const m of r.rows) n.set(m.id, { code: m.code, type: m.type, qty: m.qty });
-        if (n.size >= r.total || !r.rows.length) break;
+        for (const m of r.rows) if (!isReservation(m)) n.set(m.id, { code: m.code, type: m.type, qty: m.qty });
+        read += r.rows.length;
+        if (read >= r.total || !r.rows.length) break;
       }
       setPicked(n);
     } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
@@ -113,7 +116,7 @@ export default function HistoryPage() {
     const t = setTimeout(() => window.print(), 50);
     return () => { clearTimeout(t); window.removeEventListener("afterprint", done); };
   }, [printRows]);
-  const shown = type === "IN" ? "Stock in only" : type === "OUT" ? "Stock out only" : type === "COUNT" ? "Stock counts only" : "All movements";
+  const shown = type === "IN" ? "Stock in only" : type === "OUT" ? "Stock out only" : type === "COUNT" ? "Stock counts only" : type === "RESERVE" ? "Reservations only" : "All movements";
 
   return (
     <>
@@ -140,6 +143,7 @@ export default function HistoryPage() {
               { value: "", label: "All" },
               { value: "IN", label: <><ArrowDownToLine />In</>, tone: "in" },
               { value: "OUT", label: <><ArrowUpFromLine />Out</>, tone: "out" },
+              { value: "RESERVE", label: "Reservations" },
               { value: "COUNT", label: "Stock count" },
             ]}
           />
@@ -161,7 +165,7 @@ export default function HistoryPage() {
           <div className="flex flex-wrap items-center gap-3 rounded-md border border-out-line bg-out-soft px-3 py-2 text-[13px]">
             <b>{fmtNum(picked.size)} entr{picked.size === 1 ? "y" : "ies"} ticked</b>
             {picked.size < total && (
-              <Button variant="link" disabled={selectingAll} onClick={pickAllMatching}>{selectingAll ? "Selecting…" : `Tick all ${fmtNum(total)} matching these filters`}</Button>
+              <Button variant="link" disabled={selectingAll} onClick={pickAllMatching}>{selectingAll ? "Selecting…" : "Tick all matching these filters"}</Button>
             )}
             <Button variant="link" className="text-slate-600" onClick={() => setPicked(new Map())}>Untick all</Button>
             <Button variant="danger" size="sm" className="ml-auto" onClick={() => setAskDelete(true)}><Trash2 />Delete {fmtNum(picked.size)} entr{picked.size === 1 ? "y" : "ies"}</Button>
@@ -196,12 +200,11 @@ export default function HistoryPage() {
                 </THead>
                 <TBody>
                   {history.data!.rows.map((m) => {
-                    const out = m.type === "OUT";
                     return (
                       <TR key={m.id} className={cn("cursor-pointer hover:bg-slate-50", picked.has(m.id) && "bg-out-soft/60")} onClick={() => navigate(`/inventory/${m.product_id}`)}>
                         {isAdmin && (
                           <TD onClick={(e) => e.stopPropagation()}>
-                            <Checkbox checked={picked.has(m.id)} onCheckedChange={() => toggle(m)} aria-label={`Tick entry ${m.code} ${fmtDate(m.date)}`} />
+                            {!isReservation(m) && <Checkbox checked={picked.has(m.id)} onCheckedChange={() => toggle(m)} aria-label={`Tick entry ${m.code} ${fmtDate(m.date)}`} />}
                           </TD>
                         )}
                         <TD className="whitespace-nowrap tabular text-slate-600">{fmtDate(m.date)}</TD>
@@ -211,15 +214,13 @@ export default function HistoryPage() {
                         </TD>
                         {!branch && <TD>{m.branch}</TD>}
                         <TD>
-                          <span className={cn("inline-flex items-center gap-1 text-[12.5px] font-medium", out ? "text-out" : "text-in")}>
-                            {out ? <ArrowUpFromLine className="size-3.5" /> : <ArrowDownToLine className="size-3.5" />}
-                            {out ? "Out" : "In"}
-                          </span>
+                          <MovementDirection m={m} />
                         </TD>
                         <TD><ReasonText m={m} /></TD>
-                        <TD align="right" className={cn("font-semibold", out ? "text-out" : "text-in")}>{out ? "−" : "+"}{m.qty}</TD>
+                        <TD align="right"><MovementQty m={m} /></TD>
                         <TD className="text-slate-600">
                           {m.counted !== undefined ? <>Counted by {m.party} · register showed {m.register}</> : m.party || <span className="text-slate-400">—</span>}
+                          {m.executive && <span className="text-slate-400"> · Sales executive {m.executive}</span>}
                           {m.voucher_no && <span className="text-slate-400"> · {m.voucher_no}</span>}
                           {m.remarks && <span className="text-slate-400"> · {m.remarks}</span>}
                         </TD>
@@ -257,7 +258,7 @@ function PrintView({ rows, shop, place, branch, from, to, shown, q }: {
   rows: History["rows"]; shop?: string; place?: string; branch: string | null; from: string; to: string; shown: string; q: string;
 }) {
   let rec = 0, iss = 0;
-  for (const m of rows) { if (m.type === "OUT") iss += m.qty; else rec += m.qty; }
+  for (const m of rows) { if (m.type === "OUT") iss += m.qty; else if (!isReservation(m)) rec += m.qty; }
   const cell = "border border-slate-400 px-1.5 py-0.5";
   return (
     <div className="print-only p-2 text-[11px] text-black">
@@ -275,7 +276,7 @@ function PrintView({ rows, shop, place, branch, from, to, shown, q }: {
         </thead>
         <tbody>
           {rows.map((m, i) => {
-            const out = m.type === "OUT";
+            const out = m.type === "OUT", held = isReservation(m);
             return (
               <tr key={m.id} className="break-inside-avoid">
                 <td className={cell}>{i + 1}</td>
@@ -284,8 +285,8 @@ function PrintView({ rows, shop, place, branch, from, to, shown, q }: {
                 <td className={cell}>{m.branch}</td>
                 <td className={cell}>{m.party}{m.remarks ? ` · ${m.remarks}` : ""}</td>
                 <td className={cell}>{m.description} [{m.code}]</td>
-                <td className={cell}>{m.type === "OPENING" ? "Opening stock" : m.reason}{m.early ? " (sold before stock-in)" : ""}{m.counted !== undefined ? ` (counted ${m.counted}, register ${m.register})` : ""}</td>
-                <td className={cn(cell, "text-right")}>{out ? "" : m.qty}</td>
+                <td className={cell}>{m.type === "OPENING" ? "Opening stock" : m.reason}{held ? ` (${m.qty})` : ""}{m.handed_over ? " (reserved stock)" : ""}{m.early ? " (sold before stock-in)" : ""}{m.counted !== undefined ? ` (counted ${m.counted}, register ${m.register})` : ""}</td>
+                <td className={cn(cell, "text-right")}>{out || held ? "" : m.qty}</td>
                 <td className={cn(cell, "text-right")}>{out ? m.qty : ""}</td>
               </tr>
             );
