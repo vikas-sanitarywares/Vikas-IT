@@ -86,7 +86,7 @@ MIN_PASSWORD = 8
 ADMIN_ONLY = [
     ("POST", "/api/import/"), ("POST", "/api/opening"), ("DELETE", "/api/movements/"),
     ("DELETE", "/api/barcodes/"), ("GET", "/api/users"), ("POST", "/api/users"),
-    ("PATCH", "/api/users/"), ("GET", "/api/auth/all-sessions"),
+    ("PATCH", "/api/users/"), ("DELETE", "/api/users/"), ("GET", "/api/auth/all-sessions"),
     ("GET", "/api/branches"), ("POST", "/api/branches"), ("PATCH", "/api/branches/"),
     ("DELETE", "/api/branches/"), ("POST", "/api/movements/delete"), ("POST", "/api/products/delete"),
     ("DELETE", "/api/stock-counts/"),
@@ -212,6 +212,20 @@ def update_user(conn, user_id, name=None, role=None, active=None, password=None,
         conn.execute("UPDATE users SET password_hash = ? WHERE id = ?",
                      (generate_password_hash(password), user_id))
         end_sessions(conn, user_id)  # a reset signs the user out everywhere
+
+
+def delete_user(conn, user_id):
+    """Remove an account for good. Stock entries and counts don't refer to
+    accounts (they keep the names typed in), so nothing else changes."""
+    u = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if u is None:
+        raise AuthError("User not found. They may already have been removed.")
+    if u["role"] == "admin" and u["active"] and _other_active_admins(conn, user_id) == 0:
+        raise AuthError("Keep at least one active admin, or nobody can manage users")
+    end_sessions(conn, user_id)
+    _set_viewer(conn, user_id, False)
+    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    return u["username"]
 
 
 # ---------------------------------------------------------------- sessions
@@ -488,6 +502,13 @@ def register(app, conn, shop="", place=""):
         with_tx(c, lambda: update_user(c, uid, b.get("name"), b.get("role"), b.get("active"),
                                        b.get("password"), b.get("branch")))
         return jsonify(ok=True)
+
+    @app.delete("/api/users/<int:uid>")
+    def remove_user(uid):
+        if uid == current()["id"]:
+            raise AuthError("You can't remove your own account")
+        c = conn()
+        return jsonify(removed=with_tx(c, lambda: delete_user(c, uid)))
 
 
 def with_tx(conn, fn):

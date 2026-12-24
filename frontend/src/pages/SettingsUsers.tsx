@@ -270,7 +270,9 @@ function EditUserDialog({ user, isSelf, onClose, onSaved }: { user: UserRow | nu
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [askRemove, setAskRemove] = React.useState(false);
   React.useEffect(() => {
+    setAskRemove(false);
     if (user) { setName(user.name); setRole(user.role); setBranch(user.branch); setActive(user.active); setPassword(""); setError(""); }
   }, [user]);
   if (!user) return null;
@@ -295,8 +297,28 @@ function EditUserDialog({ user, isSelf, onClose, onSaved }: { user: UserRow | nu
       setBusy(false);
     }
   };
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await api.removeUser(user.id);
+      toast.success(`Removed ${user.username}`);
+      onClose();
+      onSaved();
+    } catch (err) {
+      setAskRemove(false);
+      setError(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
   const moved = role === user.role ? role !== "admin" && branch !== user.branch : role === "viewer" || user.role === "viewer";
   const signsOut = (!active && user.active) || !!password || moved;
+  if (askRemove)
+    return (
+      <ConfirmDialog open onOpenChange={setAskRemove} title={`Remove ${user.name || user.username}?`} confirmLabel="Remove user" tone="danger" onConfirm={remove} busy={busy}>
+        The account <b>{user.username}</b> is deleted and signed out on every device. This can't be undone. Stock entries and counts they made stay as they are. To stop them signing in only for a while, choose Switched off instead.
+      </ConfirmDialog>
+    );
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent title={`Edit ${user.username}`}>
@@ -322,6 +344,7 @@ function EditUserDialog({ user, isSelf, onClose, onSaved }: { user: UserRow | nu
             {error && <Callout tone="error">{error}</Callout>}
           </DialogBody>
           <DialogFooter>
+            {!isSelf && <Button type="button" variant="outline" className="mr-auto text-out hover:bg-out-soft hover:text-out" onClick={() => setAskRemove(true)}>Remove user</Button>}
             <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
             <Button type="submit" disabled={busy || (!!password && password.length < 8) || (role === "staff" && !branch)}>Save</Button>
           </DialogFooter>

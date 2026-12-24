@@ -292,3 +292,23 @@ def test_view_only_login(app, admin):
     assert one.get("/api/products").status_code == 401
     assert admin.patch(f"/api/users/{users['kavya']['id']}", json={"role": "viewer", "branch": ""}).status_code == 200
     assert {u["username"]: (u["role"], u["branch"]) for u in admin.get("/api/users").json}["kavya"] == ("viewer", "")
+
+
+def test_admin_removes_a_user(app, admin):
+    k = staff(app, admin, "kavya", "Kakkanad")
+    move(k, "IN", 4)
+    admin.post("/api/users", json={"username": "view", "password": STAFF_PW, "role": "viewer"})
+    ids = {u["username"]: u["id"] for u in admin.get("/api/users").json}
+    assert k.delete(f"/api/users/{ids['view']}").status_code == 403
+    assert admin.delete(f"/api/users/{ids['admin']}").status_code == 400     # not yourself
+    for name in ("kavya", "view"):
+        assert admin.delete(f"/api/users/{ids[name]}").json == {"removed": name}
+    assert admin.delete(f"/api/users/{ids['kavya']}").status_code == 400     # already gone
+    # Signed out at once, can't sign in again; the stock they entered stays.
+    assert k.get("/api/products").status_code == 401
+    assert app.test_client().post("/api/auth/login", json={"username": "kavya", "password": STAFF_PW}).status_code == 401
+    assert balance(admin) == 4
+    assert [u["username"] for u in admin.get("/api/users").json] == ["admin"]
+    # The username is free again, and nothing of the old account carries over.
+    k2 = staff(app, admin, "view", "Kakkanad")
+    assert k2.get("/api/auth/status").json["user"]["role"] == "staff"

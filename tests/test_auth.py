@@ -90,7 +90,7 @@ def test_staff_role_limits(app):
     assert s.get("/api/summary").status_code == 200
     assert s.post("/api/movements", json={"type": "IN", "reason": "New stock received", "items": []}).status_code == 400
     for method, path in (("post", "/api/opening"), ("post", "/api/import/master"), ("post", "/api/import/barcodes"), ("post", "/api/movements/delete"), ("post", "/api/products/delete"), ("delete", "/api/stock-counts/1"),
-                         ("delete", "/api/movements/1"), ("get", "/api/users"),
+                         ("delete", "/api/movements/1"), ("get", "/api/users"), ("delete", "/api/users/1"),
                          ("post", "/api/users"), ("delete", "/api/barcodes/X")):
         assert getattr(s, method)(path).status_code == 403, path
     assert s.post("/api/barcodes", json={"barcode": "B1", "product_id": 1, "move": True}).status_code in (400, 403)

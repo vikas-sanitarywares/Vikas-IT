@@ -327,6 +327,7 @@ export const api = {
   users: () => request<UserRow[]>("/api/users"),
   addUser: (body: { username: string; name: string; password: string; role: Role; branch: string }) =>
     request<{ ok: true }>("/api/users", json("POST", body)),
+  removeUser: (id: number) => request<{ removed: string }>(`/api/users/${id}`, { method: "DELETE" }),
   updateUser: (id: number, body: { name?: string; role?: Role; active?: boolean; password?: string; branch?: string }) =>
     request<{ ok: true }>(`/api/users/${id}`, json("PATCH", body)),
 };
