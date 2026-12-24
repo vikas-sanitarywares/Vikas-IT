@@ -127,7 +127,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
     reason,
     party: (rc?.fields.some((f) => f.key === "party") ? value("party") : "").trim(),
     voucher_no: (rc?.fields.some((f) => f.key === "voucher") ? value("voucher") : "").trim(),
-    remarks: (rc?.fields.some((f) => f.key === "remarks") ? value("remarks") : "").trim(),
+    remarks: value("remarks").trim(),
     date,
   });
 
@@ -350,6 +350,17 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                     )}
                   </Field>
                 ))}
+              {/* Reasons that don't already require a remark: an optional one. */}
+              {fieldsShown && !rc!.fields.some((f) => f.key === "remarks") && (
+                <Field label="Remarks" className="w-[300px]">
+                  <Input
+                    value={value("remarks")}
+                    placeholder="Optional"
+                    onChange={(e) => setValue("remarks", e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); focusScan(); } }}
+                  />
+                </Field>
+              )}
               {showMore && (
                 <>
                   <Field label="Date" className="w-[160px]">

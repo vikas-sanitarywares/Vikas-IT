@@ -704,3 +704,15 @@ def test_delete_a_stock_count(client):
     assert client.delete(f"/api/stock-counts/{one}").status_code == 200
     assert (bal(a), bal(b), client.get("/api/stock-counts").json["total"]) == (20, 0, 0)
     assert client.delete(f"/api/stock-counts/{one}").status_code == 409
+
+
+def test_remarks_with_any_reason(client):
+    (a,) = _products(client, "A1")
+    for t, reason, remarks in (("IN", "New stock received", "2 boxes dented"), ("OUT", "Customer purchase", "deliver Monday"),
+                               ("OUT", "Customer purchase", "")):
+        r = client.post("/api/movements", json={"type": t, "date": "2026-12-02", "reason": reason, "party": "P",
+                                                "voucher_no": "V", "remarks": remarks, "items": [{"product_id": a, "qty": 1 if t == "OUT" else 5}]})
+        assert r.status_code == 201
+    rows = client.get("/api/movements").json["rows"]
+    assert sorted((m["reason"], m["remarks"]) for m in rows) == [
+        ("Customer purchase", ""), ("Customer purchase", "deliver Monday"), ("New stock received", "2 boxes dented")]
