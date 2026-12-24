@@ -2,7 +2,7 @@
 import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 6;
+export const EXPECTED_API_VERSION = 7;
 
 export type Direction = "IN" | "OUT";
 export type MovementType = "OPENING" | Direction;
@@ -171,6 +171,33 @@ export class ApiError extends Error {
   }
 }
 
+export interface CountInput {
+  rack: string; date: string; counted_by: string; remarks: string;
+  items: { product_id: number; counted: number | null }[];
+}
+export interface CountSaved {
+  id: number; no: number; taking_no: number; rack: string; adjusted: number;
+  results: { product_id: number; code: string; description: string; register: number; counted: number; difference: number; balance: number }[];
+}
+export interface CountRow {
+  id: number; taking_no: number; no: number | null; branch: string; status: "draft" | "saved"; rack: string;
+  count_date: string; counted_by: string; remarks: string; version: number; updated_at: string; saved_at: string | null;
+  products: number; adjusted: number;
+}
+export interface CountDetail extends CountRow {
+  items: { id: number; product_id: number | null; code: string; description: string; counted: number | null;
+    register: number | null; difference: number | null; balance: number | null; removed: number }[];
+}
+export interface CountOverview {
+  taking: { no: number; started_at: string | null; last_saved: string | null };
+  next_no: number;
+  done: { no: number; rack: string; count_date: string; saved_at: string }[];
+  drafts: CountRow[];
+  racks: string[];
+  /** product id → its latest count on each rack in this stock-taking */
+  counted: Record<string, { rack: string; counted: number; no: number }[]>;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   // The branch an admin chose. Staff always get their own branch; the server ignores this for them.
@@ -251,9 +278,18 @@ export const api = {
     `/api/ledger.xlsx?${qs({ product_id: productId, from, to, type, branch: useBranchStore.getState().branch })}`,
   history: (f: { from?: string; to?: string; type?: string; q?: string; limit: number; offset: number }) =>
     request<History>(`/api/movements?${qs(f)}`),
-  saveCount: (b: { date: string; counted_by: string; remarks: string; items: { product_id: number; counted: number }[] }) =>
-    request<{ adjusted: number; results: { product_id: number; code: string; description: string; register: number; counted: number; difference: number }[] }>(
-      "/api/stock-count", json("POST", b)),
+  // stock count: racks, numbered counts, drafts, history
+  countOverview: () => request<CountOverview>("/api/stock-count"),
+  saveCount: (b: CountInput & { draft_id?: number | null }) => request<CountSaved>("/api/stock-count", json("POST", b)),
+  newStockTaking: () => request<CountOverview>("/api/stock-count/new", json("POST", {})),
+  /** keepalive lets the last change still be sent while the page is closing. */
+  saveCountDraft: (b: CountInput, draft: { id: number; version: number } | null, keepalive = false) =>
+    request<{ id: number; version: number; updated_at: string }>(`/api/stock-count/drafts${draft ? `/${draft.id}` : ""}`,
+      { ...json(draft ? "PUT" : "POST", { ...b, version: draft?.version }), keepalive }),
+  discardCountDraft: (id: number) => request<{ ok: true }>(`/api/stock-count/drafts/${id}`, { method: "DELETE" }),
+  countHistory: (f: { from?: string; to?: string; q?: string; page?: number }) =>
+    request<{ rows: CountRow[]; total: number; page: number; size: number }>(`/api/stock-counts?${qs(f)}`),
+  countDetail: (id: number) => request<CountDetail>(`/api/stock-counts/${id}`),
   historyExcelUrl: (f: { from?: string; to?: string; type?: string; q?: string }) =>
     `/api/movements.xlsx?${qs({ ...f, branch: useBranchStore.getState().branch })}`,
   setOpening: (productId: number, qty: number, date: string) =>

@@ -61,6 +61,49 @@ CREATE TABLE IF NOT EXISTS branches (
     is_default INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
+
+-- Stock counts (see counts.py). Product code and name are copied into the items
+-- so the history stays readable even if the product is later deleted.
+CREATE TABLE IF NOT EXISTS stock_takings (
+    id         INTEGER PRIMARY KEY,
+    branch     TEXT NOT NULL,
+    no         INTEGER NOT NULL,
+    last_no    INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_takings_branch_no ON stock_takings (lower(branch), no);
+
+CREATE TABLE IF NOT EXISTS stock_counts (
+    id         INTEGER PRIMARY KEY,
+    taking_id  INTEGER NOT NULL REFERENCES stock_takings(id),
+    branch     TEXT NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','saved')),
+    no         INTEGER,
+    rack       TEXT NOT NULL DEFAULT '',
+    count_date TEXT NOT NULL,
+    counted_by TEXT NOT NULL DEFAULT '',
+    remarks    TEXT NOT NULL DEFAULT '',
+    version    INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL,
+    saved_at   TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_counts_taking_no ON stock_counts (taking_id, no);
+
+CREATE TABLE IF NOT EXISTS stock_count_items (
+    id          INTEGER PRIMARY KEY,
+    count_id    INTEGER NOT NULL REFERENCES stock_counts(id),
+    product_id  INTEGER,
+    code        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    counted     INTEGER,
+    register    INTEGER,
+    difference  INTEGER,
+    balance     INTEGER,
+    movement_id INTEGER,
+    removed     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_count_items_count ON stock_count_items (count_id);
+CREATE INDEX IF NOT EXISTS ix_count_items_movement ON stock_count_items (movement_id);
 """
 
 # Same-day order: opening, then receipts, then issues, so a day that both
@@ -165,6 +208,8 @@ def rename_branch(conn, branch_id, name):
     conn.execute("UPDATE branches SET name = ? WHERE id = ?", (name, branch_id))
     n = conn.execute("UPDATE movements SET branch = ? WHERE lower(branch) = lower(?)", (name, old)).rowcount
     conn.execute("UPDATE users SET branch = ? WHERE lower(branch) = lower(?)", (name, old))
+    for table in ("stock_takings", "stock_counts"):
+        conn.execute(f"UPDATE {table} SET branch = ? WHERE lower(branch) = lower(?)", (name, old))
     return old, name, n
 
 
@@ -179,6 +224,9 @@ def delete_branch(conn, branch_id):
     if entries or staff:
         raise ValueError(f"{row['name']} has {entries} stock entries and {staff} staff accounts. "
                          "Only a branch with none of either can be removed.")
+    if conn.execute("SELECT COUNT(*) FROM stock_counts WHERE lower(branch) = lower(?)", (row["name"],)).fetchone()[0]:
+        raise ValueError(f"{row['name']} has stock counts or drafts, so it can't be removed")
+    conn.execute("DELETE FROM stock_takings WHERE lower(branch) = lower(?)", (row["name"],))
     conn.execute("DELETE FROM branches WHERE id = ?", (branch_id,))
     return row["name"]
 
@@ -552,12 +600,20 @@ def set_opening(conn, product_id, date, qty, note="", branch=None):
         raise StockError("That opening is less than what has already gone out after it.")
 
 
+def _uncount(conn, movement_ids):
+    """Mark count results whose stock entry is being deleted: they stay in the
+    count history but no longer add up with other racks."""
+    conn.execute(f"UPDATE stock_count_items SET removed = 1, movement_id = NULL "
+                 f"WHERE movement_id IN ({', '.join('?' * len(movement_ids))})", movement_ids)
+
+
 def delete_movement(conn, movement_id):
     row = conn.execute("SELECT * FROM movements WHERE id = ?", (movement_id,)).fetchone()
     if row is None:
         raise StockError("Entry not found")
     branch = branch_of(row)
     before = lowest_running(conn, row["product_id"], branch)
+    _uncount(conn, [movement_id])
     conn.execute("DELETE FROM movements WHERE id = ?", (movement_id,))
     if row["type"] != "OUT" and lowest_running(conn, row["product_id"], branch) < before:
         # Removing stock that was later sold would leave the ledger negative.
@@ -585,6 +641,7 @@ def delete_movements(conn, ids, branch=None):
     before = {k: lowest_running(conn, k[0], k[1]) for k in pairs}
     for i in range(0, len(ids), BATCH):
         chunk = ids[i:i + BATCH]
+        _uncount(conn, chunk)
         conn.execute(f"DELETE FROM movements WHERE id IN ({', '.join('?' * len(chunk))})", chunk)
     bad = [k for k in pairs if lowest_running(conn, k[0], k[1]) < before[k]]
     if bad:
@@ -615,6 +672,10 @@ def delete_products(conn, ids):
         (skipped if pid in used else deleted).append(p["code"])
         if pid not in used:
             conn.execute("DELETE FROM barcodes WHERE product_id = ?", (pid,))
+            # Count history keeps the code and name; an open draft just loses the line.
+            conn.execute("DELETE FROM stock_count_items WHERE product_id = ? AND count_id IN "
+                         "(SELECT id FROM stock_counts WHERE status = 'draft')", (pid,))
+            conn.execute("UPDATE stock_count_items SET product_id = NULL WHERE product_id = ?", (pid,))
             conn.execute("DELETE FROM products WHERE id = ?", (pid,))
     return {"deleted": deleted, "skipped": skipped}
 
@@ -783,10 +844,12 @@ def with_reason(row):
 COUNT_RE = re.compile(r"^Counted (-?\d+), register showed (-?\d+)(?: · (.*))?$", re.S)
 
 
-def save_counts(conn, items, date, branch, counted_by, remarks=""):
+def save_counts(conn, items, date, branch, counted_by, remarks="", label="", target=None):
     """Stock counts: for each (product_id, counted), save one stock in or stock
     out of the difference so the balance becomes the counted figure. Earlier
     entries are not changed. A product whose count matches saves nothing.
+    `target(product_id, counted, register)` gives the new balance when it is not
+    simply the count (other racks); `label` is put before the remarks.
     Refused for a product with entries dated after the count date (the count
     would no longer be the stock at that point)."""
     counted_by = (counted_by or "").strip()
@@ -814,13 +877,17 @@ def save_counts(conn, items, date, branch, counted_by, remarks=""):
             raise ValueError(f"{p['code']} has entries dated after {date} (latest {later}). "
                              "Count it on or after its latest entry.")
         register = balance(conn, pid, branch=branch)
-        diff = counted - register
+        new = target(pid, counted, register) if target else counted
+        diff = new - register
+        movement_id = None
         if diff:
-            note = f"{COUNT_REASON}{SEP}Counted {counted}, register showed {register}" + (f" · {remarks}" if remarks else "")
-            add_movement(conn, pid, date, "IN" if diff > 0 else "OUT", abs(diff), branch=branch,
+            extra = " · ".join(x for x in [label + (f": {counted} here, {new} in all" if new != counted else ""), remarks] if x)
+            note = f"{COUNT_REASON}{SEP}Counted {new}, register showed {register}" + (f" · {extra}" if extra else "")
+            movement_id = add_movement(conn, pid, date, "IN" if diff > 0 else "OUT", abs(diff), branch=branch,
                          party=counted_by, note=note, allow_negative=True)
         results.append({"product_id": pid, "code": p["code"], "description": p["description"],
-                        "register": register, "counted": counted, "difference": diff})
+                        "register": register, "counted": counted, "difference": diff,
+                        "balance": new, "movement_id": movement_id})
     return results
 
 

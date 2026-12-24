@@ -20,7 +20,7 @@ export function useRefreshStock() {
   const qc = useQueryClient();
   return () =>
     Promise.all(
-      ["summary", "products", "product", "ledger", "history", "barcodes", "waiting"].map((k) =>
+      ["summary", "products", "product", "ledger", "history", "barcodes", "waiting", "stock-count", "count-history"].map((k) =>
         qc.invalidateQueries({ queryKey: [k] }),
       ),
     );

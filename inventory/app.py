@@ -12,7 +12,7 @@ import openpyxl
 from flask import Flask, g, jsonify, request, send_file, send_from_directory
 from openpyxl.styles import Alignment, Font
 
-from . import auth, db, importers
+from . import auth, counts, db, importers
 
 # Dates and times are the shop's (India), also on servers that run in UTC such as Vercel.
 if hasattr(time, "tzset"):
@@ -23,7 +23,7 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 6
+API_VERSION = 7
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
@@ -329,20 +329,56 @@ def create_app(db_path=None):
             return jsonify(error=str(e)), 409
         return jsonify(saved=len(ids), ids=ids), 201
 
+    # ------------------------------------------------------- stock counts
+    @app.errorhandler(counts.Conflict)
+    def _conflict(e):
+        return jsonify(error=str(e)), 409
+
+    @app.get("/api/stock-count")
+    def stock_count_overview():
+        return jsonify(counts.overview(conn(), need_branch()))
+
     @app.post("/api/stock-count")
     def stock_count():
-        """Save what was counted on the shelf: one adjustment per product whose
-        count differs from the register. Everyone, for their own branch."""
-        b = body()
-        date = b.get("date") or dt.date.today().isoformat()
-        if date > dt.date.today().isoformat():
+        """Save what was counted on one rack: one adjustment per product that
+        differs from the register. Everyone, for their own branch."""
+        b, where, c = body(), need_branch(), conn()
+        if (b.get("date") or "") > dt.date.today().isoformat():
             raise ValueError("The count date can't be in the future")
-        where = need_branch()
-        c = conn()
         with db.tx(c):
-            results = db.save_counts(c, b.get("items") or [], date, where,
-                                     b.get("counted_by", ""), b.get("remarks", ""))
-        return jsonify(results=results, adjusted=sum(1 for r in results if r["difference"])), 201
+            return jsonify(counts.save(c, where, b)), 201
+
+    @app.post("/api/stock-count/new")
+    def stock_count_new():
+        where, c = need_branch(), conn()
+        with db.tx(c):
+            counts.start_new(c, where)
+        return jsonify(counts.overview(c, where)), 201
+
+    @app.post("/api/stock-count/drafts")
+    @app.put("/api/stock-count/drafts/<int:cid>")
+    def stock_count_draft(cid=None):
+        where, c = need_branch(), conn()
+        with db.tx(c):
+            return jsonify(counts.save_draft(c, where, body(), cid)), 200 if cid else 201
+
+    @app.delete("/api/stock-count/drafts/<int:cid>")
+    def stock_count_discard(cid):
+        where, c = need_branch(), conn()
+        with db.tx(c):
+            counts.discard_draft(c, cid, where)
+        return jsonify(ok=True)
+
+    @app.get("/api/stock-counts")
+    def stock_count_history():
+        a = request.args
+        return jsonify(counts.history(conn(), branch(), a.get("from", ""), a.get("to", ""), a.get("q", ""),
+                                      int(a.get("page", 1))))
+
+    @app.get("/api/stock-counts/<int:cid>")
+    def stock_count_detail(cid):
+        r = counts.detail(conn(), cid, branch())
+        return jsonify(r) if r else (jsonify(error="Stock count not found"), 404)
 
     @app.get("/api/movements/recent")
     def recent():

@@ -81,10 +81,63 @@ CREATE TABLE IF NOT EXISTS branches (
     created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS')
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_branches_name ON branches (lower(name));
+
+-- Stock counts (see counts.py). Product code and name are copied into the items
+-- so the history stays readable even if the product is later deleted.
+CREATE TABLE IF NOT EXISTS stock_takings (
+    id         BIGSERIAL PRIMARY KEY,
+    branch     TEXT NOT NULL,
+    no         INTEGER NOT NULL,
+    last_no    INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_takings_branch_no ON stock_takings (lower(branch), no);
+
+CREATE TABLE IF NOT EXISTS stock_counts (
+    id         BIGSERIAL PRIMARY KEY,
+    taking_id  BIGINT NOT NULL REFERENCES stock_takings(id),
+    branch     TEXT NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','saved')),
+    no         INTEGER,
+    rack       TEXT NOT NULL DEFAULT '',
+    count_date TEXT NOT NULL,
+    counted_by TEXT NOT NULL DEFAULT '',
+    remarks    TEXT NOT NULL DEFAULT '',
+    version    INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL,
+    saved_at   TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_counts_taking_no ON stock_counts (taking_id, no);
+
+CREATE TABLE IF NOT EXISTS stock_count_items (
+    id          BIGSERIAL PRIMARY KEY,
+    count_id    BIGINT NOT NULL REFERENCES stock_counts(id),
+    product_id  BIGINT,
+    code        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    counted     INTEGER,
+    register    INTEGER,
+    difference  INTEGER,
+    balance     INTEGER,
+    movement_id BIGINT,
+    removed     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_count_items_count ON stock_count_items (count_id);
+CREATE INDEX IF NOT EXISTS ix_count_items_movement ON stock_count_items (movement_id);
+
+-- Like the other tables on Supabase: closed to its public API. The app connects
+-- as the owner, which this does not limit.
+DO $$ DECLARE t regclass; BEGIN
+    FOR t IN SELECT oid FROM pg_class WHERE NOT relrowsecurity AND oid IN
+        ('stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass) LOOP
+        EXECUTE 'ALTER TABLE ' || t || ' ENABLE ROW LEVEL SECURITY';
+    END LOOP;
+END $$;
 """
 
 # Tables with an id column, so an INSERT can report the new row's id.
-ID_TABLES = {"products", "movements", "users", "sessions", "branches"}
+ID_TABLES = {"products", "movements", "users", "sessions", "branches",
+             "stock_takings", "stock_counts", "stock_count_items"}
 _INSERT = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.IGNORECASE)
 
 

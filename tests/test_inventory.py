@@ -479,11 +479,11 @@ def test_stock_count_sets_balance_without_changing_earlier_entries(client):
         move("OUT", "2026-12-01", q, early=True)
     assert client.get(f"/api/products/{pid}").json["balance"] == -10
     # Next day the shelf has 20.
-    r = client.post("/api/stock-count", json={"date": "2026-12-02", "counted_by": "Sobin", "remarks": "monthly",
+    r = client.post("/api/stock-count", json={"date": "2026-12-02", "rack": "A", "counted_by": "Sobin", "remarks": "monthly",
                                               "items": [{"product_id": pid, "counted": 20}]})
     assert r.status_code == 201, r.json
     assert r.json["results"][0] | {} == {"product_id": pid, "code": "A1", "description": "Tap",
-                                         "register": -10, "counted": 20, "difference": 30}
+                                         "register": -10, "counted": 20, "difference": 30, "balance": 20}
     move("IN", "2026-12-02", 10)   # saved after the count, same day
     led = client.get(f"/api/ledger?product_id={pid}").json
     assert [(x["type"], x["qty"], x["balance"]) for x in led["rows"]] == [
@@ -491,13 +491,13 @@ def test_stock_count_sets_balance_without_changing_earlier_entries(client):
         ("IN", 30, 20), ("IN", 10, 30)]
     count = led["rows"][5]
     assert (count["reason"], count["counted"], count["register"], count["remarks"], count["party"]) == \
-        ("Stock count", 20, -10, "monthly", "Sobin")
+        ("Stock count", 20, -10, "Count 1, rack A · monthly", "Sobin")
     assert led["closing"] == 30
     # A count lower than the register saves a stock out; a matching count saves nothing.
-    r = client.post("/api/stock-count", json={"date": "2026-12-02", "counted_by": "Sobin",
+    r = client.post("/api/stock-count", json={"date": "2026-12-02", "rack": "A", "counted_by": "Sobin",
                                               "items": [{"product_id": pid, "counted": 27}]})
     assert r.json["adjusted"] == 1
-    r = client.post("/api/stock-count", json={"date": "2026-12-02", "counted_by": "Sobin",
+    r = client.post("/api/stock-count", json={"date": "2026-12-02", "rack": "A", "counted_by": "Sobin",
                                               "items": [{"product_id": pid, "counted": 27}]})
     assert r.json["adjusted"] == 0 and r.json["results"][0]["difference"] == 0
     assert client.get(f"/api/products/{pid}").json["balance"] == 27
@@ -506,10 +506,10 @@ def test_stock_count_sets_balance_without_changing_earlier_entries(client):
     assert [(m["type"], m["qty"]) for m in hist("COUNT")] == [("OUT", 3), ("IN", 30)]
     assert all(m["reason"] != "Stock count" for m in hist("IN") + hist("OUT"))
     # Refused: no one counted, a future date, a date before the product's latest entry, negative.
-    bad = [{"date": "2026-12-02", "counted_by": "", "items": [{"product_id": pid, "counted": 1}]},
-           {"date": "2999-01-01", "counted_by": "S", "items": [{"product_id": pid, "counted": 1}]},
-           {"date": "2026-12-01", "counted_by": "S", "items": [{"product_id": pid, "counted": 1}]},
-           {"date": "2026-12-02", "counted_by": "S", "items": [{"product_id": pid, "counted": -1}]}]
+    bad = [{"date": "2026-12-02", "rack": "A", "counted_by": "", "items": [{"product_id": pid, "counted": 1}]},
+           {"date": "2999-01-01", "rack": "A", "counted_by": "S", "items": [{"product_id": pid, "counted": 1}]},
+           {"date": "2026-12-01", "rack": "A", "counted_by": "S", "items": [{"product_id": pid, "counted": 1}]},
+           {"date": "2026-12-02", "rack": "A", "counted_by": "S", "items": [{"product_id": pid, "counted": -1}]}]
     for b in bad:
         assert client.post("/api/stock-count", json=b).status_code == 400, b
     assert client.get(f"/api/products/{pid}").json["balance"] == 27
@@ -518,7 +518,7 @@ def test_stock_count_sets_balance_without_changing_earlier_entries(client):
     assert any("Stock count by Sobin: counted 20" == r[4] for r in ws.iter_rows(values_only=True))
     ws = openpyxl.load_workbook(io.BytesIO(client.get("/api/movements.xlsx?type=COUNT").data)).active
     rows = [r for r in ws.iter_rows(min_row=6, values_only=True)]
-    assert rows[0][7] == "Stock count" and rows[0][10] == "Counted 20, register showed -10 · monthly"
+    assert rows[0][7] == "Stock count" and rows[0][10] == "Counted 20, register showed -10 · Count 1, rack A · monthly"
 
 
 def test_bulk_delete_entries_all_or_nothing(client):
@@ -569,9 +569,116 @@ def test_party_suggestions_by_kind(client):
     move("IN", "New stock received", "Jaquar Supplies", 5)
     move("OUT", "Customer purchase", "Ravi Kumar")
     move("OUT", "Return to supplier", "Old Supplier Co")
-    client.post("/api/stock-count", json={"counted_by": "Sobin", "items": [{"product_id": pid, "counted": 3}]})
+    client.post("/api/stock-count", json={"rack": "A", "counted_by": "Sobin", "items": [{"product_id": pid, "counted": 3}]})
     get = lambda **a: client.get("/api/parties", query_string=a).json
     assert get(kind="supplier") == ["Kohler India Corp", "Old Supplier Co", "Jaquar Supplies"]   # most used, then latest
     assert get(kind="supplier", q="jaq") == ["Jaquar Supplies"]
     assert get(kind="customer") == ["Ravi Kumar"]
     assert "Sobin" not in get()   # whoever counted stock is not a party
+
+
+def _products(client, *codes):
+    for code in codes:
+        client.post("/api/products", json={"code": code, "description": f"Item {code}"})
+    return [client.get(f"/api/products?q={c}").json[0]["id"] for c in codes]
+
+
+def _count(client, rack, items, status=201, **extra):
+    r = client.post("/api/stock-count", json={"date": "2026-12-02", "rack": rack, "counted_by": "Sobin", **extra,
+                                              "items": [{"product_id": p, "counted": n} for p, n in items]})
+    assert r.status_code == status, r.json
+    return r.json
+
+
+def _move(client, t, pid, qty):
+    r = client.post("/api/movements", json={"type": t, "date": "2026-12-02", "reason": "Other", "remarks": "x",
+                                            "items": [{"product_id": pid, "qty": qty}]})
+    assert r.status_code == 201, r.json
+
+
+def test_racks_add_up_and_counts_are_numbered(client):
+    a, b = _products(client, "A1", "B2")
+    bal = lambda p: client.get(f"/api/products/{p}").json["balance"]
+    _move(client, "IN", a, 20)
+    assert _count(client, "", [(a, 5)], 400)["error"] == "Fill in the rack number or name"
+    r = _count(client, "Rack A", [(a, 5)])
+    assert (r["no"], r["taking_no"], bal(a)) == (1, 1, 5)
+    _move(client, "OUT", a, 2)                          # sold between the two counts
+    r = _count(client, "Rack B", [(a, 7), (b, 4)])
+    assert (r["no"], bal(a), bal(b)) == (2, 10, 4)      # 5 - 2 + 7
+    # The same rack counted again replaces that rack's figure, whatever the capitals.
+    r = _count(client, "rack b", [(a, 6)])
+    assert (r["no"], bal(a)) == (3, 9)
+    _move(client, "OUT", a, 9)
+    _count(client, "Rack A", [(a, 1)])
+    assert bal(a) == 1                                  # never less than what is on the rack
+    # A refused count uses up no number.
+    _count(client, "Rack C", [(a, -1)], 400)
+    assert client.get("/api/stock-count").json["next_no"] == 5
+    # A new stock-taking: numbers restart and the racks start over.
+    assert client.post("/api/stock-count/new").json["next_no"] == 1
+    assert client.post("/api/stock-count/new").status_code == 400
+    r = _count(client, "Rack B", [(a, 3)])
+    assert (r["no"], r["taking_no"], bal(a)) == (1, 2, 3)
+
+
+def test_deleting_a_count_entry_stops_it_adding_up(client):
+    (a,) = _products(client, "A1")
+    _move(client, "IN", a, 20)
+    _count(client, "A", [(a, 25)])
+    mid = client.get("/api/movements?type=COUNT").json["rows"][0]["id"]
+    assert client.delete(f"/api/movements/{mid}").status_code == 200
+    _count(client, "B", [(a, 7)])
+    assert client.get(f"/api/products/{a}").json["balance"] == 7   # not 20 + 7
+    first = client.get("/api/stock-counts").json["rows"][-1]
+    assert client.get(f"/api/stock-counts/{first['id']}").json["items"][0]["removed"] == 1
+
+
+def test_stock_count_drafts(client):
+    a, b = _products(client, "A1", "B2")
+    _move(client, "IN", a, 20)
+    body = {"rack": "", "counted_by": "Sobin", "date": "2026-12-02",
+            "items": [{"product_id": a, "counted": 5}, {"product_id": b, "counted": None}]}
+    d = client.post("/api/stock-count/drafts", json=body)
+    assert d.status_code == 201
+    d = d.json
+    url = f"/api/stock-count/drafts/{d['id']}"
+    assert client.get(f"/api/products/{a}").json["balance"] == 20       # a draft moves no stock
+    assert client.get("/api/stock-counts").json["total"] == 0           # and is not history yet
+    up = client.put(url, json=body | {"rack": "R1", "version": d["version"]})
+    assert up.status_code == 200 and up.json["version"] == d["version"] + 1
+    assert client.put(url, json=body | {"version": d["version"]}).status_code == 409   # an older screen
+    o = client.get("/api/stock-count").json
+    assert [(x["rack"], x["products"]) for x in o["drafts"]] == [("R1", 2)]
+    assert [i["counted"] for i in client.get(f"/api/stock-counts/{d['id']}").json["items"]] == [5, None]
+    # Not while a draft is open; saving the draft makes it Count 1, once only.
+    r = _count(client, "R1", [(a, 5), (b, 1)], draft_id=d["id"])
+    assert (r["id"], r["no"]) == (d["id"], 1)
+    _count(client, "R1", [(a, 5)], 409, draft_id=d["id"])
+    assert client.put(url, json=body | {"version": 2}).status_code == 409
+    assert client.get("/api/stock-count").json["drafts"] == []
+    d2 = client.post("/api/stock-count/drafts", json=body).json
+    assert client.post("/api/stock-count/new").status_code == 400
+    assert client.delete(f"/api/stock-count/drafts/{d2['id']}").status_code == 200
+    assert client.post("/api/stock-count/new").status_code == 201
+
+
+def test_stock_count_history(client):
+    a, b = _products(client, "A1", "B2")
+    _count(client, "Rack A", [(a, 5)], remarks="morning")
+    _count(client, "Rack B", [(b, 0)])                                   # matched: still in the history
+    h = client.get("/api/stock-counts").json
+    assert [(r["no"], r["rack"], r["products"], r["adjusted"]) for r in h["rows"]] == [
+        (2, "Rack B", 1, 0), (1, "Rack A", 1, 1)]
+    find = lambda q: [r["no"] for r in client.get("/api/stock-counts", query_string={"q": q}).json["rows"]]
+    assert (find("rack a"), find("b2"), find("morning"), find("zzz")) == ([1], [2], [1], [])
+    assert client.get("/api/stock-counts?from=2026-12-03").json["total"] == 0
+    # A product deleted later stays readable in the history.
+    client.post("/api/products/delete", json={"ids": [b]})
+    it = client.get(f"/api/stock-counts/{h['rows'][0]['id']}").json["items"][0]
+    assert (it["code"], it["description"], it["product_id"]) == ("B2", "Item B2", None)
+    # Another branch has its own numbers and can't see these.
+    other = {"X-Branch": "Ernakulam"}
+    assert client.get("/api/stock-count", headers=other).json["next_no"] == 1
+    assert client.get("/api/stock-counts", headers=other).json["total"] == 0
+    assert client.get(f"/api/stock-counts/{h['rows'][0]['id']}", headers=other).status_code == 404
