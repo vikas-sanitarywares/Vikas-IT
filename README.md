@@ -37,7 +37,10 @@ The left menu has three groups.
   - Press **Confirm** (or F2). Nothing changes until you confirm, unless *Advanced → Save each scan immediately* is turned on.
   - You can't take out more than is in stock.
   - The scanned lists are kept while you move between screens.
-- **Movement History**: every movement across all products, filtered by date, direction or text. Read-only.
+  - **Reserve for customer** holds the scanned products (3 days unless changed) without moving stock. **Hand over reserved stock** scans them out when the customer comes.
+- **Reservations**: the Stock Reservation Report. Change, extend or cancel a reservation, and print or export the list. Inventory shows stock as total/reserved.
+- **Stock count**: count one rack at a time; the balance becomes what was counted. Drafts are kept, and **Stock count history** shows every count.
+- **Movement History**: every movement across all products, with stock reserved and released, filtered by date, direction or text. Print and Excel. Only an admin can delete entries.
 - **Settings**: opening stock, product import, opening stock import, historical ledger import, and barcode mapping. Anything that replaces existing data asks first and says what will change.
 
 ## First-time setup
@@ -55,6 +58,7 @@ A barcode that isn't a product code (e.g. one printed on the box) asks once whic
 - **Roles:**
   - **Admin** can do everything.
   - **Staff** work in one branch only. There they can use Stock In / Stock Out, look up products, view ledgers and history, and link new barcodes. They can't import Excel files, change opening stock, delete entries, move a barcode to another product, or manage users.
+  - **View only** is a login several people can share. It sees products and stock, and nothing else.
 - **Sessions:**
   - Each browser that signs in gets its own session.
   - A session ends after **12 hours without use** and always after **7 days**. It also ends on **Sign out**, when an admin signs it out, or when that user's password is reset or their account is switched off.
@@ -67,16 +71,16 @@ Users and sessions live in two extra tables (`users`, `sessions`) in the same da
 
 ## Branches
 
-There are two branches: **Kakkanad** and **Ernakulam**. Each branch keeps its own stock, with the same screens and rules.
+Each branch keeps its own stock, with the same screens and rules. Admins add, rename and remove branches in **Settings → Branches**.
 
-- **Shared by both branches:** the product list (Stock Master) and barcode links.
+- **Shared by all branches:** the product list (Stock Master) and barcode links.
 - **Separate for each branch:** opening stock, Stock In, Stock Out, balances, ledgers, Movement History, the Overview and "Waiting for stock in". Stock Out can only take what is in stock **at that branch**.
-- **Staff** belong to one branch, set by an admin in Settings → Users. They only see and record that branch's stock. If an admin moves them to the other branch, they are signed out and start again there.
-- **Admins** pick the branch in the sidebar. **All branches** shows both branches together, view only, with a Branch column. To record stock or set opening stock, an admin picks one branch first.
+- **Staff** belong to one branch, set by an admin in Settings → Users. They only see and record that branch's stock. If an admin moves them to another branch, they are signed out and start again there.
+- **Admins** pick the branch in the sidebar. **All branches** shows every branch together with a Branch column, and a product page then lists its stock in each branch. To record stock or set opening stock, an admin picks one branch first.
 - Imports of opening stock and old ledgers go into the branch chosen in the sidebar.
-- Entries saved before branches existed belong to Kakkanad. They are read that way and left unchanged in the database.
+- Entries saved before branches existed belong to the default branch. They are read that way and left unchanged in the database.
 
-Branch names come from `BRANCHES` (default `Kakkanad,Ernakulam`). Don't rename a branch once it has entries: entries keep the name they were saved with.
+The first branches come from `BRANCHES` (default `Kakkanad,Ernakulam`) when the database is new. Renaming a branch in Settings also relabels its entries, staff, counts and reservations.
 
 ## Required details
 
@@ -147,6 +151,10 @@ The register can run as a website. The database is in **Supabase** (Postgres) an
 Later changes deploy automatically when pushed to `main`. Before pushing changes to the screens, build them (`npm run build` in `frontend`); the built files in `inventory/web` are what Vercel serves.
 
 Notes: the server uses India time (`APP_TIMEZONE`, default Asia/Kolkata), also on Vercel. Excel uploads must be under 4.5 MB on Vercel.
+
+## How features are built
+
+Features follow Spec Kit: a spec, a plan and a task list in `specs/` come before the code. See [the list of specs](specs/README.md), [the technical overview](docs/architecture.md) and [the project rules](.specify/memory/constitution.md).
 
 ## Tests
 

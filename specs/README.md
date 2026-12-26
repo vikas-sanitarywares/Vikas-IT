@@ -1,0 +1,19 @@
+# Specifications
+
+What the ERP does and where each part is described. New features take the next
+number. The rules every spec follows are in
+[the constitution](../.specify/memory/constitution.md); how the system is built is in
+[the technical overview](../docs/architecture.md).
+
+| No | Feature | Status |
+|---|---|---|
+| [001](001-baseline-stock-register/spec.md) | Baseline stock register: scanning, ledger, history, branches, imports | Implemented |
+| [002](002-stock-count/spec.md) | Stock count: racks, numbering, drafts, history | Implemented |
+| [003](003-stock-reservations/spec.md) | Stock reservations, report, and reservations in Movement History | Implemented |
+| [004](004-accounts-and-branches/spec.md) | View only login, user removal, stock per branch, admin clean-up | Implemented |
+
+001 to 004 were written after the code ("as built"), so they have no plan or task
+list. From 005 on, each folder also holds `plan.md` and `tasks.md`, written before
+the code.
+
+**Status**: Draft → Planned → In progress → Implemented.

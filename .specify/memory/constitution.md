@@ -1,7 +1,7 @@
-# Vikas Stock Register Constitution
+# Vikas ERP Constitution
 
-Barcode stock register for Vikas Sanitary Stores, Ernakulam (Kohler). Every
-specification, plan, task list and implementation in this repository MUST
+ERP for Vikas Sanitary Stores, Ernakulam, starting with the barcode stock
+register (Kohler). Every specification, plan, task list and implementation in this repository MUST
 comply with the principles below.
 
 ## Core Principles
@@ -41,7 +41,10 @@ stock and user data.
 - Closing stock = opening + stock in − stock out, per product and per branch,
   computed from movements. No stored running totals.
 - Each branch keeps its own stock. Staff see and change only their own branch.
-  Admins choose a branch before any change; "All branches" is view-only.
+  Admins choose a branch before recording stock; from "All branches" they can
+  only correct or remove existing records, each in its own branch.
+- View only accounts MUST NOT change anything, and MUST NOT see customer names.
+- Reserving holds stock but does not move it. Free stock = total − reserved.
 - Stock In and Stock Out MUST capture the required details for each reason
   (party, bill or reference number, location or remarks).
 
@@ -61,6 +64,8 @@ stock and user data.
 
 - Every change keeps the automated test suite green on SQLite. Database
   changes are also run against a throwaway Postgres (`TEST_DATABASE_URL`).
+- A change to stored data MUST be checked by opening a database made with the
+  previous version. New Postgres tables MUST have row level security on.
 - User-facing changes MUST be checked in a browser on a running copy. Code
   that merely runs is not done.
 - Commits and pushes happen only when the owner asks.
@@ -68,11 +73,26 @@ stock and user data.
 **Rationale**: the owner relies on the register daily; untested changes reach
 the shop counter directly.
 
+### VI. Specification First
+
+- Every new feature MUST have a spec, plan and task list in `specs/NNN-name/`
+  before its code is written.
+- The spec describes what the shop needs, in shop language, with acceptance
+  scenarios that can be tested. Technical choices belong in the plan.
+- Open questions that change what gets built MUST be answered by the owner
+  before planning. Other gaps get a sensible default, listed as an assumption.
+- When behaviour changes, the spec that describes it MUST be updated in the
+  same commit.
+
+**Rationale**: the owner describes needs in plain words; the spec is the record
+of what was agreed and the reference for whatever is built next.
+
 ## Scope and Technology
 
 - **In scope**: products, barcodes, stock in and out, opening stock, ledger,
-  history, branches, users and roles, and Excel import and export.
-- **Out of scope** unless a spec explicitly adds it: billing, CRM, GST,
+  history, stock counts, reservations, branches, users and roles, reports, and
+  Excel import and export.
+- **Out of scope** until the owner asks for it and a spec adds it: billing, CRM, GST,
   accounting, orders and payments.
 - **Stack**:
   - Server: Python Flask.
@@ -86,13 +106,22 @@ the shop counter directly.
 
 ## Development Workflow
 
+The owner describes the need in a normal message. Whoever builds it runs the
+steps; the owner does not have to type any command.
+
 1. `/speckit-specify`: describe the feature in shop terms.
 2. `/speckit-clarify`: resolve open questions with the owner before planning.
 3. `/speckit-plan`: the plan MUST include a Constitution Check against
-   Principles I–V.
+   Principles I–VI.
 4. `/speckit-tasks`, then `/speckit-analyze` before implementing.
 5. `/speckit-implement`: tests, frontend build, and browser verification are
    part of the tasks.
+6. `/speckit-converge`: compare the result with the spec, finish what is
+   missing, then mark the spec Implemented and update `specs/README.md`.
+
+**Small changes** (a label, a layout fix, a bug that breaks an existing spec)
+do not need a new spec. Fix them with a test and update the affected spec if
+its described behaviour changes. When unsure, treat the change as a feature.
 
 ## Governance
 
@@ -103,7 +132,8 @@ require the owner's approval and a version bump:
 - MINOR: a principle or section is added.
 - PATCH: wording only.
 
-Plans that deviate from a principle MUST record the reason and get the
+Every plan and every `/speckit-analyze` run checks compliance with these
+principles. Plans that deviate from a principle MUST record the reason and get the
 owner's approval first.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-23 | **Last Amended**: 2026-12-23
+**Version**: 1.1.0 | **Ratified**: 2026-12-23 | **Last Amended**: 2026-12-26

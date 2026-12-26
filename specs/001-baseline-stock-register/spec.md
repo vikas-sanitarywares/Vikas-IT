@@ -7,7 +7,7 @@
 **Status**: Implemented
 
 **Input**: The existing register for Vikas Sanitary Stores, documented so that
-new specs build on it.
+new specs build on it. Updated 2026-12-26; later features are in 002 to 004.
 
 ## User Scenarios & Testing
 
@@ -29,6 +29,10 @@ issued (Stock Out) for their branch, with the reason and required details.
    stock-in.
 5. **Given** missing required details, **When** Confirm is pressed, **Then**
    saving is blocked and the missing fields are named.
+6. **Given** the supplier, customer or location box, **When** it is clicked,
+   **Then** names used before are suggested. A Remarks box is always available.
+7. **Given** a product name or code is typed instead of scanned, **Then** matching
+   products are listed to choose from.
 
 ### User Story 2 - See stock and history (Priority: P1)
 
@@ -40,22 +44,24 @@ Excel.
 
 1. **Given** movements, **When** a product's ledger is opened, **Then** closing
    = opening + in − out for the chosen dates and branch.
+2. **Given** filters in Movement History, **When** Print or Excel is used, **Then**
+   every matching movement is included, oldest first.
 
 ### User Story 3 - Branches and roles (Priority: P1)
 
-Each branch (Kakkanad, the default; Ernakulam) keeps separate stock. Staff are
-locked to their branch. Admins switch branches, view "All branches" read-only,
-and manage users and branches.
+Each branch keeps separate stock. Branches are managed in Settings, and one is the
+default. Staff are locked to their branch. Admins switch branches, view "All
+branches" together, and manage users and branches.
 
 **Acceptance Scenarios**:
 
-1. **Given** an Ernakulam staff member, **When** they sign in, **Then** they
-   see and change only Ernakulam stock.
+1. **Given** a staff member, **When** they sign in, **Then** they see and change
+   only their own branch's stock.
 2. **Given** an admin viewing All branches, **When** they try to record stock,
    **Then** they are asked to choose a branch first.
 3. **Given** an admin in Settings → Branches, **When** they add, rename or
    remove a branch, **Then** renaming relabels that branch's entries and staff,
-   and removal is allowed only with no entries and no staff.
+   and removal is allowed only when nothing belongs to it (see 004).
 
 ### User Story 4 - Set up and maintain products (Priority: P2)
 
@@ -78,7 +84,7 @@ mappings.
   product and branch.
 - **FR-002**: Required details per reason (see `REQUIRED` in
   `inventory/db.py`) MUST be enforced on both the server and the screens.
-- **FR-003**: Sign-in uses server-side sessions with admin and staff roles.
+- **FR-003**: Sign-in uses server-side sessions with admin, staff and view only roles.
   Passwords are stored only as hashes.
 - **FR-004**: The system MUST run on SQLite (local) or Postgres (Supabase, via
   `DATABASE_URL`) with the same behaviour.
