@@ -54,7 +54,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <AuthGate>
           <RouterProvider router={router} />
         </AuthGate>
-        <Toaster position="bottom-right" richColors closeButton toastOptions={{ style: { fontFamily: "var(--font-sans)" } }} />
+        <Toaster position="top-center" offset={12} richColors closeButton toastOptions={{ style: { fontFamily: "var(--font-sans)", fontSize: 14 } }} />
       </TooltipProvider>
     </QueryClientProvider>
   </React.StrictMode>,

@@ -32,7 +32,7 @@ PC, `run.bat` starts the same Flask app, which serves both.
 | `counts.py` | Stock count: racks, numbering, drafts, history |
 | `reservations.py` | Reserve, change, cancel, collect, reservation log |
 | `gst.py` | GST comparison: reads two Excel files, pairs the bills, makes the Excel, keeps saved results |
-| `importers.py` | Excel imports: products, opening stock, old ledgers, barcodes |
+| `importers.py` | Imports: products by brand (Excel or CSV), opening stock, old ledgers, barcodes |
 
 SQL is written once, for SQLite. `pg.translate()` converts it for Postgres, so every
 query must work on both.
@@ -47,6 +47,7 @@ query must work on both.
 | `lib/queries.ts` | Loading and refreshing data (TanStack Query) |
 | `lib/movement.ts` | Fields for each reason; the unconfirmed Stock In / Out lists |
 | `lib/branch.ts` | The branch an admin has chosen, and grouping branches by place |
+| `lib/notify.ts` | The pop-up after every action: `done(title, details)` and `failed(error)`. New actions use these |
 
 After anything that changes stock, a screen calls `useRefreshStock()`.
 
@@ -79,6 +80,7 @@ erDiagram
 | `movements` | **The stock.** Date, `OPENING`, `IN` or `OUT`, quantity, branch, party, voucher number, note |
 | `branches` | Branch names, and which one is the default |
 | `branch_details` | Place (such as Kakkanad) and type (warehouse or store) of a branch, only for grouping the lists. Known branches are filled in once at start-up |
+| `saved_brands` | Brands the admin added to the list used by product import |
 | `stock_takings`, `stock_counts`, `stock_count_items` | Each full count, its racks and its products |
 | `reservations` | Product, customer, sales executive, quantity, dates, active or cancelled |
 | `reservation_moves` | Which stock out collected which reservation |

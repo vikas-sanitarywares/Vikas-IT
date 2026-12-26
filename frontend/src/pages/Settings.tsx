@@ -2,15 +2,17 @@ import * as React from "react";
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Barcode, FileUp, History, KeyRound, MapPin, PackagePlus, Trash2, Users as UsersIcon, Warehouse } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthGate";
 import { MyAccount, Users } from "./SettingsUsers";
 import { Branches } from "./SettingsBranches";
 import { ChooseBranch } from "@/components/ChooseBranch";
 import { FilePick } from "@/components/FilePick";
+import { ImportList } from "@/components/ImportList";
+import { ProductImport } from "@/components/ProductImport";
 import { Button } from "@/components/ui/button";
-import { Badge, Callout, Card, CardHeader, Checkbox, Code, EmptyState, ErrorState, Field, Input, Loading } from "@/components/ui/primitives";
+import { Callout, Card, CardHeader, Checkbox, Code, EmptyState, ErrorState, Field, Input, Loading } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/overlays";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ProductName, ProductPicker } from "@/components/products";
@@ -113,11 +115,11 @@ function OpeningStock() {
       const after = await api.setOpening(p.id, n, date);
       await refresh();
       setOutcome({ tone: "success", title: `Opening stock of ${after.code} set to ${n}`, body: `Available is now ${after.balance}.` });
-      toast.success(`Opening stock saved for ${after.code}`);
+      done("Opening stock saved", `${after.code}: ${n}. Available is now ${after.balance}.`);
       setP(null);
       setQty("");
     } catch (e) {
-      setOutcome({ tone: "error", title: "Not saved. Nothing was changed.", body: e instanceof Error ? e.message : String(e) });
+      setOutcome({ tone: "error", title: "Not saved. Nothing was changed.", body: e instanceof Error ? e.message : String(e) }); failed(e, "Not saved. Nothing was changed.");
     } finally {
       setBusy(false);
       setAsk(false);
@@ -167,42 +169,6 @@ function OpeningStock() {
   );
 }
 
-// -------------------------------------------------------- product import
-function ProductImport() {
-  const refresh = useRefreshStock();
-  const [file, setFile] = React.useState<File | null>(null);
-  const [busy, setBusy] = React.useState(false);
-  const [outcome, setOutcome] = React.useState<Outcome>(null);
-  const run = async () => {
-    if (!file) return;
-    setBusy(true);
-    const fd = new FormData();
-    fd.append("file", file);
-    try {
-      const r = await api.upload<{ added: number; updated: number; skipped_no_code: string[] }>("/api/import/master", fd);
-      await refresh();
-      setOutcome({
-        tone: "success",
-        title: `Imported ${file.name}`,
-        body: <>{r.added} new product{r.added === 1 ? "" : "s"} added, {r.updated} updated.{r.skipped_no_code.length > 0 && <> Skipped {r.skipped_no_code.length} row{r.skipped_no_code.length === 1 ? "" : "s"} with no product code: {r.skipped_no_code.slice(0, 10).join(", ")}{r.skipped_no_code.length > 10 && " …"}.</>}</>,
-      });
-      setFile(null);
-    } catch (e) {
-      setOutcome({ tone: "error", title: "Import failed. Nothing was changed.", body: e instanceof Error ? e.message : String(e) });
-    } finally { setBusy(false); }
-  };
-  return (
-    <Card>
-      <CardHeader title="Product import" description="Add products from your Stock Master Excel (columns: Short / Code, Description, Brand)." />
-      <div className="flex flex-col gap-4 p-4">
-        <FilePick file={file} onFile={(f) => { setFile(f); setOutcome(null); }} hint="Existing products with the same code get their description and brand updated (a blank description in the file keeps the current one). Stock is never changed." />
-        <div><Button disabled={!file || busy} onClick={run}>{busy ? "Importing…" : "Import products"}</Button></div>
-        {outcome && <Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout>}
-      </div>
-    </Card>
-  );
-}
-
 // -------------------------------------------------- opening stock import
 function OpeningImport() {
   const config = useConfig();
@@ -223,6 +189,7 @@ function OpeningImport() {
     try {
       const r = await api.upload<{ set: number; unknown_codes: string[] }>("/api/import/opening", fd);
       await refresh();
+      done("Opening stock imported", `Set for ${r.set} product${r.set === 1 ? "" : "s"}${r.unknown_codes.length ? `, ${r.unknown_codes.length} not found` : ""}`);
       setOutcome({
         tone: r.unknown_codes.length ? "warn" : "success",
         title: `Opening stock set for ${r.set} product${r.set === 1 ? "" : "s"}`,
@@ -232,7 +199,7 @@ function OpeningImport() {
       });
       setFile(null);
     } catch (e) {
-      setOutcome({ tone: "error", title: "Import failed. Nothing was changed.", body: e instanceof Error ? e.message : String(e) });
+      setOutcome({ tone: "error", title: "Import failed. Nothing was changed.", body: e instanceof Error ? e.message : String(e) }); failed(e, "Import failed. Nothing was changed.");
     } finally { setBusy(false); setAsk(false); }
   };
   return (
@@ -274,6 +241,7 @@ function LedgerImport() {
     try {
       const r = await api.upload<{ code: string; description: string; entries: number; balance: number }>("/api/import/ledger", fd);
       await refresh();
+      done("Ledger imported", `${r.entries} entries for ${r.code}`);
       setOutcome({ tone: "success", title: `Imported ${r.entries} entries for ${r.code}`, body: <>{r.description || "No description"}: closing balance {r.balance}.</> });
       setFile(null);
       setExisting(null);
@@ -281,7 +249,7 @@ function LedgerImport() {
       const msg = e instanceof Error ? e.message : String(e);
       // The server refuses to overwrite a product that already has entries unless asked.
       if (!replace && e instanceof ApiError && /already has \d+ entries/.test(msg)) setExisting(msg.replace(/\s*Tick .replace.*$/, "").replace(/\.$/, ""));
-      else { setOutcome({ tone: "error", title: "Import failed. Nothing was changed.", body: msg }); setExisting(null); }
+      else { setOutcome({ tone: "error", title: "Import failed. Nothing was changed.", body: msg }); failed(msg, "Import failed. Nothing was changed."); setExisting(null); }
     } finally { setBusy(false); }
   };
   return (
@@ -314,18 +282,18 @@ function BarcodeMapping() {
     if (!target || !barcode.trim()) return;
     try {
       await api.linkBarcode(barcode.trim(), target.id, force);
-      toast.success(`${barcode.trim()} now scans as ${target.code}`);
+      done("Barcode added", `${barcode.trim()} now scans as ${target.code}`);
       setBarcode(""); setTarget(null); setMove(null);
       await refresh();
     } catch (e) {
       if (e instanceof ApiError && e.data.in_use) setMove(e.message);
-      else toast.error(e instanceof Error ? e.message : String(e));
+      else failed(e);
     }
   };
   const doUnlink = async () => {
     if (!unlink) return;
-    try { await api.unlinkBarcode(unlink); toast.success(`Removed barcode ${unlink}`); await refresh(); }
-    catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    try { await api.unlinkBarcode(unlink); done("Barcode removed", unlink); await refresh(); }
+    catch (e) { failed(e); }
     setUnlink(null);
   };
   const rows = (links.data ?? []).filter((l) => !filter || `${l.barcode} ${l.code} ${l.description}`.toLowerCase().includes(filter.toLowerCase()));
@@ -386,30 +354,6 @@ function BarcodeMapping() {
 type BcRow = { row: number; barcode: string; code: string; description?: string; why?: string; current_code?: string; current_description?: string };
 type BcCheck = { new: BcRow[]; same: BcRow[]; moves: BcRow[]; unknown: BcRow[]; problems: BcRow[]; applied: boolean; added?: number; moved?: number };
 
-const SHOW = 50;   // rows listed per group; the rest are counted
-
-function BcList({ title, tone, rows, children, note }: { title: string; tone: "in" | "neutral" | "amber" | "out"; rows: BcRow[]; note?: string; children: (r: BcRow) => React.ReactNode }) {
-  const [open, setOpen] = React.useState(tone === "amber" || tone === "out");
-  if (!rows.length) return null;
-  return (
-    <div className="rounded-md border border-slate-200">
-      <button type="button" className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-[13px] hover:bg-slate-50" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <Badge tone={tone}>{rows.length}</Badge><span className="font-medium">{title}</span>
-        {note && <span className="text-slate-500">· {note}</span>}
-        <span className="ml-auto text-[12px] text-blue-700">{open ? "Hide" : "Show"}</span>
-      </button>
-      {open && (
-        <div className="max-h-72 overflow-auto border-t border-slate-200">
-          <Table>
-            <TBody>{rows.slice(0, SHOW).map((r) => <TR key={`${r.row}-${r.barcode}`}>{children(r)}</TR>)}</TBody>
-          </Table>
-          {rows.length > SHOW && <div className="px-3 py-2 text-[12px] text-slate-500">and {rows.length - SHOW} more</div>}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function BarcodeImport({ onSaved }: { onSaved: () => Promise<unknown> }) {
   const [file, setFile] = React.useState<File | null>(null);
   const [check, setCheck] = React.useState<BcCheck | null>(null);
@@ -427,6 +371,7 @@ function BarcodeImport({ onSaved }: { onSaved: () => Promise<unknown> }) {
       const r = await api.upload<BcCheck>("/api/import/barcodes", fd);
       if (apply) {
         await onSaved();
+        done("Barcodes imported", `${r.added ?? 0} added${r.moved ? `, ${r.moved} moved` : ""}`);
         setOutcome({ tone: "success", title: `Saved ${r.added ?? 0} new link${r.added === 1 ? "" : "s"}${r.moved ? `, moved ${r.moved}` : ""}`,
           body: <>From {file.name}. {r.same.length > 0 && `${r.same.length} ${r.same.length === 1 ? "was" : "were"} already linked. `}{r.unknown.length + r.problems.length > 0 && `${r.unknown.length + r.problems.length} row${r.unknown.length + r.problems.length === 1 ? " was" : "s were"} skipped.`}</> });
         setCheck(null); setFile(null); setMove(new Set());
@@ -434,7 +379,7 @@ function BarcodeImport({ onSaved }: { onSaved: () => Promise<unknown> }) {
         setCheck(r); setMove(new Set()); setOutcome(null);
       }
     } catch (e) {
-      setOutcome({ tone: "error", title: apply ? "Import failed. Nothing was changed." : "Couldn't read the file", body: e instanceof Error ? e.message : String(e) });
+      setOutcome({ tone: "error", title: apply ? "Import failed. Nothing was changed." : "Couldn't read the file", body: e instanceof Error ? e.message : String(e) }); failed(e, apply ? "Import failed. Nothing was changed." : "Couldn't read the file");
     } finally { setBusy(false); }
   };
 
@@ -451,10 +396,10 @@ function BarcodeImport({ onSaved }: { onSaved: () => Promise<unknown> }) {
         {check && (
           <>
             <div className="flex flex-col gap-2">
-              <BcList title="New links" tone="in" rows={check.new} note="will be saved">
+              <ImportList<BcRow> title="New links" tone="in" rows={check.new} note="will be saved">
                 {(r) => (<><TD className="w-56 font-mono text-[12.5px]">{r.barcode}</TD><TD className="w-40"><Code>{r.code}</Code></TD><TD>{r.description}</TD></>)}
-              </BcList>
-              <BcList title="Linked to a different product" tone="amber" rows={check.moves} note="tick the ones to move">
+              </ImportList>
+              <ImportList<BcRow> title="Linked to a different product" tone="amber" rows={check.moves} note="tick the ones to move">
                 {(r) => (
                   <>
                     <TD className="w-10"><Checkbox checked={move.has(r.barcode)} onCheckedChange={() => toggle(r.barcode)} aria-label={`Move ${r.barcode}`} /></TD>
@@ -462,21 +407,21 @@ function BarcodeImport({ onSaved }: { onSaved: () => Promise<unknown> }) {
                     <TD>now <Code>{r.current_code}</Code> {r.current_description} → <b><Code>{r.code}</Code> {r.description}</b></TD>
                   </>
                 )}
-              </BcList>
+              </ImportList>
               {check.moves.length > 1 && (
                 <label className="flex w-fit cursor-pointer items-center gap-2 pl-1 text-[12.5px] text-slate-600">
                   <Checkbox checked={allMoves} onCheckedChange={() => setMove(allMoves ? new Set() : new Set(check.moves.map((r) => r.barcode)))} />Tick all {check.moves.length}
                 </label>
               )}
-              <BcList title="Already linked to that product" tone="neutral" rows={check.same} note="nothing to do">
+              <ImportList<BcRow> title="Already linked to that product" tone="neutral" rows={check.same} note="nothing to do">
                 {(r) => (<><TD className="w-56 font-mono text-[12.5px]">{r.barcode}</TD><TD className="w-40"><Code>{r.code}</Code></TD><TD>{r.description}</TD></>)}
-              </BcList>
-              <BcList title="Product code not found" tone="out" rows={check.unknown} note="skipped; products are not created">
+              </ImportList>
+              <ImportList<BcRow> title="Product code not found" tone="out" rows={check.unknown} note="skipped; products are not created">
                 {(r) => (<><TD className="w-16 text-slate-500">Row {r.row}</TD><TD className="w-56 font-mono text-[12.5px]">{r.barcode}</TD><TD><Code>{r.code}</Code></TD></>)}
-              </BcList>
-              <BcList title="Skipped" tone="out" rows={check.problems}>
+              </ImportList>
+              <ImportList<BcRow> title="Skipped" tone="out" rows={check.problems}>
                 {(r) => (<><TD className="w-16 text-slate-500">Row {r.row}</TD><TD className="w-56 font-mono text-[12.5px]">{r.barcode || "(empty)"}</TD><TD>{r.why}</TD></>)}
-              </BcList>
+              </ImportList>
               {check.new.length + check.moves.length + check.same.length + check.unknown.length + check.problems.length === 0 && (
                 <Callout tone="warn" title="No rows found">The file has the right columns but no barcodes under them.</Callout>
               )}

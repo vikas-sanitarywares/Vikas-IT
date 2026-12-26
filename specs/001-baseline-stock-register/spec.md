@@ -65,7 +65,7 @@ branches" together, and manage users and branches.
 
 ### User Story 4 - Set up and maintain products (Priority: P2)
 
-Admins import the Stock Master Excel, opening stock and historical ledgers,
+Admins import product lists by brand (see 009), opening stock and historical ledgers,
 edit product details (description, brand, unit, barcodes) and manage barcode
 mappings.
 
@@ -89,6 +89,8 @@ mappings.
 - **FR-004**: The system MUST run on SQLite (local) or Postgres (Supabase, via
   `DATABASE_URL`) with the same behaviour.
 - **FR-005**: Dates MUST be India time.
+- **FR-006**: Every action (add, change, delete, save, import, download, sign in or out)
+  MUST end with a pop-up saying what was done, or why it failed.
 
 ### Key Entities
 

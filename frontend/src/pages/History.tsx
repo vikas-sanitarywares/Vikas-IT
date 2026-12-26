@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, ClipboardCheck, Download, Trash2, History as HistoryIcon, Printer, Search } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card, Checkbox, Code, EmptyState, ErrorState, Field, Input, Loading, Segmented } from "@/components/ui/primitives";
@@ -77,7 +77,7 @@ export default function HistoryPage() {
         if (read >= r.total || !r.rows.length) break;
       }
       setPicked(n);
-    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { failed(e); }
     finally { setSelectingAll(false); }
   };
   const pickedCodes = [...new Set([...picked.values()].map((v) => v.code ?? ""))].sort();
@@ -85,10 +85,10 @@ export default function HistoryPage() {
     setDeleting(true);
     try {
       const r = await api.deleteMovements([...picked.keys()]);
-      toast.success(`Deleted ${r.deleted} entr${r.deleted === 1 ? "y" : "ies"} of ${r.products} product${r.products === 1 ? "" : "s"}`);
+      done(r.deleted === 1 ? "Stock entry deleted" : "Stock entries deleted", `${r.deleted} entr${r.deleted === 1 ? "y" : "ies"} of ${r.products} product${r.products === 1 ? "" : "s"}. Stock recalculated.`);
       setPicked(new Map());
       await refresh();
-    } catch (e) { toast.error(e instanceof Error ? e.message : String(e), { duration: 10000 }); }
+    } catch (e) { failed(e); }
     finally { setDeleting(false); setAskDelete(false); }
   };
 
@@ -106,7 +106,7 @@ export default function HistoryPage() {
       }
       setPrintRows(all.reverse());
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      failed(e);
     } finally { setPreparing(false); }
   };
   React.useEffect(() => {
@@ -154,7 +154,7 @@ export default function HistoryPage() {
             <Button variant="outline" asChild><Link to="/stock-count"><ClipboardCheck />Stock count</Link></Button>
             <Button variant="outline" disabled={!total || badRange || preparing} onClick={print}><Printer />{preparing ? "Preparing…" : "Print"}</Button>
             <Button variant="outline" asChild disabled={!total || badRange}>
-              <a href={!total || badRange ? undefined : api.historyExcelUrl({ from, to, type, q })} aria-disabled={!total || badRange} className={cn((!total || badRange) && "pointer-events-none opacity-50")}><Download />Excel</a>
+              <a onClick={() => done("Excel download started", "Movement History")} href={!total || badRange ? undefined : api.historyExcelUrl({ from, to, type, q })} aria-disabled={!total || badRange} className={cn((!total || badRange) && "pointer-events-none opacity-50")}><Download />Excel</a>
             </Button>
           </div>
         </div>

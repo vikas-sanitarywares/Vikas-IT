@@ -3,8 +3,8 @@ import { FileSpreadsheet, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-/** Choose one Excel file, or drop it on the box. */
-export function FilePick({ file, onFile, hint }: { file: File | null; onFile: (f: File | null) => void; hint: string }) {
+/** Choose one Excel (or CSV) file, or drop it on the box. */
+export function FilePick({ file, onFile, hint, csv }: { file: File | null; onFile: (f: File | null) => void; hint: string; csv?: boolean }) {
   const ref = React.useRef<HTMLInputElement>(null);
   const [drag, setDrag] = React.useState(false);
   return (
@@ -16,11 +16,11 @@ export function FilePick({ file, onFile, hint }: { file: File | null; onFile: (f
     >
       <FileSpreadsheet className="size-6 shrink-0 text-slate-400" />
       <div className="min-w-0 flex-1 text-[13px]">
-        {file ? <span className="font-medium">{file.name}</span> : <span className="text-slate-600">Drop an Excel file here, or choose one</span>}
+        {file ? <span className="font-medium">{file.name}</span> : <span className="text-slate-600">Drop an Excel {csv && "or CSV "}file here, or choose one</span>}
         <div className="text-[12px] text-slate-500">{hint}</div>
       </div>
       <Button variant="outline" size="sm" onClick={() => ref.current?.click()}><Upload />{file ? "Change file" : "Choose file"}</Button>
-      <input ref={ref} type="file" accept=".xlsx,.xlsm" className="hidden" onChange={(e) => { onFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+      <input ref={ref} type="file" accept={csv ? ".xlsx,.xlsm,.csv" : ".xlsx,.xlsm"} className="hidden" onChange={(e) => { onFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
     </div>
   );
 }

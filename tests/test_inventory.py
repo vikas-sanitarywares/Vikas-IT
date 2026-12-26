@@ -44,7 +44,7 @@ def master(client):
               [2, "1237064", "1.0 GPM Flow Regulator", "Kohler"],
               [3, None, "No code item", "Kohler"],
               ["Date  : 16-12-2026", None, None, None]])
-    r = client.post("/api/import/master", data={"file": (f, "m.xlsx")})
+    r = client.post("/api/import/master", data={"file": (f, "m.xlsx"), "brand": "Kohler", "apply": "1"})
     assert r.status_code == 200, r.json
     return r.json
 
@@ -64,8 +64,8 @@ def move(client, type_, date, items, **kw):
 
 def test_master_import(client):
     r = master(client)
-    assert r["added"] == 2 and r["skipped_no_code"] == ["No code item"]
-    assert master(client)["updated"] == 2  # re-import updates, no duplicates
+    assert len(r["new"]) == 2 and [x["description"] for x in r["problems"]] == ["No code item"]
+    assert len(master(client)["same"]) == 2  # importing again adds nothing
     assert client.get("/api/lookup?code=882in-na").status_code == 200  # case-insensitive scan
 
 
@@ -250,14 +250,14 @@ def test_movement_history_units_and_product_edit(client):
 
 def test_reimport_does_not_wipe_a_typed_name(client):
     f = xlsx([["SNo", "Short", "Description", "Brand"], [1, "1046327", None, "Kohler"]])
-    client.post("/api/import/master", data={"file": (f, "m.xlsx")})
+    client.post("/api/import/master", data={"file": (f, "m.xlsx"), "brand": "Kohler", "apply": "1"})
     p = pid(client, "1046327")
     client.patch(f"/api/products/{p}", json={"description": "Typed name"})
     f = xlsx([["SNo", "Short", "Description", "Brand"], [1, "1046327", None, "Kohler"]])
-    client.post("/api/import/master", data={"file": (f, "m.xlsx")})
+    client.post("/api/import/master", data={"file": (f, "m.xlsx"), "brand": "Kohler", "apply": "1"})
     assert client.get(f"/api/products/{p}").json["description"] == "Typed name"
     f = xlsx([["SNo", "Short", "Description", "Brand"], [1, "1046327", "From Excel", "Kohler"]])
-    client.post("/api/import/master", data={"file": (f, "m.xlsx")})
+    client.post("/api/import/master", data={"file": (f, "m.xlsx"), "brand": "Kohler", "apply": "1"})
     assert client.get(f"/api/products/{p}").json["description"] == "From Excel"
 
 

@@ -3,6 +3,7 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, LockKeyhole, ShieldCheck } from "lucide-react";
 import { api, SIGNED_OUT_EVENT, type BranchPlace, type Me } from "@/lib/api";
+import { done } from "@/lib/notify";
 import { useMovementStore } from "@/lib/movement";
 import { BAD_BRANCH_EVENT, useBranchStore } from "@/lib/branch";
 import { Button } from "./ui/button";
@@ -105,6 +106,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         // itself (the screen is subscribed to it) and mark it signed out.
         qc.setQueryData(["auth"], (old: object | undefined) => (old ? { ...old, user: null } : old));
         qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
+        done("Signed out");
       },
     };
   }, [status.data, qc, branch, branches, setChosen]);
@@ -170,7 +172,8 @@ function LoginScreen({ shop, place, ended, idleHours, onDone }: { shop: string; 
     setBusy(true);
     setError("");
     try {
-      await api.login(username.trim(), password);
+      const { user } = await api.login(username.trim(), password);
+      done("Signed in", `Welcome, ${user.name || user.username}`);
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -218,7 +221,8 @@ function SetupScreen({ shop, needsCode, onDone }: { shop: string; needsCode: boo
     setBusy(true);
     setError("");
     try {
-      await api.setup({ username: username.trim(), name: name.trim(), password, setup_code: needsCode ? code.trim() : undefined });
+      const { user } = await api.setup({ username: username.trim(), name: name.trim(), password, setup_code: needsCode ? code.trim() : undefined });
+      done("Admin account created", `Welcome, ${user.name || user.username}`);
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

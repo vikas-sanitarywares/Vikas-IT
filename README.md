@@ -46,7 +46,7 @@ The left menu has three groups.
 
 ## First-time setup
 
-1. **Settings → Product import**: your `stock Master.xlsx` (SNo · Short · Description · Brand). The **Short** code is what the scanner reads. Re-importing updates names and brands. A blank description in the file never wipes a name typed in the app.
+1. **Inventory → Import products** (or **Settings → Product import**): choose the brand, then its file: the Kohler `stock Master.xlsx` (SNo · Short · Description · Brand) or the Cera / Jaquar / Artize list (Code number · Make · Description; other columns are ignored), as Excel or CSV. The app shows what is new, which names will change and what is left out before anything is saved. The code is what the scanner reads. A code already used by another brand is never changed, and a blank description never wipes a name typed in the app.
 2. **Settings → Opening stock**: scan each product you already have and type how many. Or use **Opening stock import** with an Excel file that has *Code* and *Qty* columns.
 3. Optional: **Settings → Historical ledger import** carries over a product's history from the old software.
 
@@ -114,7 +114,7 @@ If nothing matches, the register asks you to link or add the product, as before.
 
 ## Editing a product
 
-Use **Edit product details** on the product page, or the pencil on its row in Inventory. You can change the description, brand, unit and extra barcodes. The product code can't change, because Excel imports find products by it. Stock and the ledger are not affected.
+Use **Edit product details** on the product page, or the pencil on its row in Inventory. You can change the description, brand (from the brand list; an admin can add a new brand), unit and extra barcodes. The product code can't change, because Excel imports find products by it. Stock and the ledger are not affected.
 
 ## How reasons are stored
 

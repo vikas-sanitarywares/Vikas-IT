@@ -1,17 +1,18 @@
 import * as React from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { toast } from "sonner";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, PackageSearch, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { done, failed } from "@/lib/notify";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, FileUp, PackageSearch, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Checkbox, Code, EmptyState, ErrorState, Input, Loading } from "@/components/ui/primitives";
 import { ConfirmDialog, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger, Select } from "@/components/ui/overlays";
 import { TD, TH } from "@/components/ui/table";
 import { ProductFormDialog, StockBadge } from "@/components/products";
+import { ProductImportDialog } from "@/components/ProductImport";
 import { ProductReservationsDialog, StockWithReserved } from "@/components/reservations";
 import { api, type Product } from "@/lib/api";
-import { useProducts, useRefreshStock } from "@/lib/queries";
+import { useBrands, useProducts, useRefreshStock } from "@/lib/queries";
 import { useAuth } from "@/components/AuthGate";
 import { cn, fmtNum } from "@/lib/utils";
 
@@ -60,6 +61,7 @@ export default function Inventory() {
   const [editing, setEditing] = React.useState<Product | null>(null);
   const [reservedOf, setReservedOf] = React.useState<Product | null>(null);
   const [adding, setAdding] = React.useState(false);
+  const [importing, setImporting] = React.useState(false);
 
   // Admin: delete products that have no stock entries (a wrong code added by mistake).
   const { isAdmin, isViewer } = useAuth();
@@ -74,15 +76,15 @@ export default function Inventory() {
     setDeleting(true);
     try {
       const r = await api.deleteProducts([...picked.keys()]);
-      toast.success(`Deleted ${r.deleted.length} product${r.deleted.length === 1 ? "" : "s"}${r.skipped.length ? `; kept ${r.skipped.length} that have stock entries` : ""}`);
+      done(r.deleted.length === 1 ? "Product deleted" : "Products deleted", `${r.deleted.length} deleted${r.skipped.length ? `, ${r.skipped.length} kept because they have stock entries` : ""}`);
       setPicked(new Map());
       await refresh();
-    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { failed(e); }
     finally { setDeleting(false); setAskDelete(false); }
   };
 
   const all = React.useMemo(() => products.data ?? [], [products.data]);
-  const brands = React.useMemo(() => [...new Set(all.map((p) => p.brand))].sort(), [all]);
+  const brands = useBrands().data ?? [];
   const rows = React.useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const list = all.filter((p) => {
@@ -144,7 +146,12 @@ export default function Inventory() {
 
   return (
     <>
-      <PageHeader crumbs={[{ label: "Inventory" }]} actions={!isViewer && <Button onClick={() => setAdding(true)}><Plus />Add product</Button>} />
+      <PageHeader crumbs={[{ label: "Inventory" }]} actions={!isViewer && (
+        <>
+          {isAdmin && <Button variant="outline" title="Import products" aria-label="Import products" onClick={() => setImporting(true)}><FileUp /><span className="hidden md:inline">Import products</span></Button>}
+          <Button onClick={() => setAdding(true)}><Plus />Add product</Button>
+        </>
+      )} />
       <PageBody>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[280px] flex-1">
@@ -199,7 +206,7 @@ export default function Inventory() {
             <ErrorState error={products.error} onRetry={() => products.refetch()} />
           ) : total === 0 ? (
             <EmptyState icon={PackageSearch} title={q ? `No product matches “${q}”` : all.length === 0 ? "No products yet" : "No products in this view"}>
-              {all.length === 0 ? "Import your Stock Master in Settings → Product import." : "Try a different search or filter."}
+              {all.length === 0 ? isAdmin ? "Add your products with Import products, at the top." : "An admin can import the product list." : "Try a different search or filter."}
             </EmptyState>
           ) : (
             <div className="max-h-[calc(100vh-205px)] overflow-auto">
@@ -276,6 +283,7 @@ export default function Inventory() {
       </ConfirmDialog>
       <ProductFormDialog open={!!editing} onOpenChange={(v) => !v && setEditing(null)} product={editing} />
       {reservedOf && <ProductReservationsDialog product={reservedOf} onClose={() => setReservedOf(null)} />}
+      {isAdmin && <ProductImportDialog open={importing} onOpenChange={setImporting} />}
       <ProductFormDialog open={adding} onOpenChange={setAdding} onSaved={(p) => navigate(`/inventory/${p.id}`)} />
     </>
   );

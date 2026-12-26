@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, BookmarkCheck, BookmarkPlus, ArrowDownToLine, ArrowUpFromLine, CalendarDays, Check, ChevronDown, Minus, Plus, ScanBarcode, Search, Settings2, X, Info } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge, Callout, Card, CardHeader, Checkbox, Code, EmptyState, Field, Input, Kbd, Loading, Segmented } from "@/components/ui/primitives";
@@ -159,6 +159,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
         const n = items.reduce((s, i) => s + i.qty, 0);
         setResult({ ok: true, title: `Reserved ${n} unit${n === 1 ? "" : "s"} for ${d.party} until ${fmtDate(until)}`,
           lines: items.map((i) => `${i.product.description || i.product.code} (${i.product.code}): ${i.qty} reserved, ${stockOf(i.product) - i.qty} left free`) });
+        done("Reservation added", `${n} unit${n === 1 ? "" : "s"} for ${d.party} until ${fmtDate(until)}`, "stock");
         beep(true);
         await refresh();
         return true;
@@ -173,6 +174,9 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
           return `${i.product.description || i.product.code} (${i.product.code}) now has ${now(i.product).balance + sign * i.qty}`;
         }),
       });
+      // One pop-up that is replaced when every scan is saved on its own.
+      done(mode === "handover" ? "Reservation handed over" : dir === "IN" ? "Stock added" : "Stock out saved",
+        `${total} unit${total === 1 ? "" : "s"}${items.length === 1 ? ` of ${items[0].product.code}` : ` of ${items.length} products`} · ${d.reason}${d.party ? ` · ${d.party}` : ""}`, "stock");
       beep(true);
       await refresh();
       return true;
@@ -182,6 +186,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
         setConflict({ items, early, held: e.data.reserved as ReservedConflict[] });
         return false;
       }
+      failed(e, "Not saved. Nothing was changed.");
       setResult({ ok: false, title: "Not saved. Nothing was changed.", lines: [e instanceof Error ? e.message : String(e)] });
       return false;
     } finally {
@@ -280,7 +285,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
   }
 
   const enqueue = (fn: () => Promise<unknown>) => {
-    queue.current = queue.current.then(() => fn()).catch((e) => toast.error(String(e)));
+    queue.current = queue.current.then(() => fn()).catch((e) => failed(e));
   };
 
   React.useEffect(() => {
@@ -533,6 +538,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                     >
                       <Code className="w-36 shrink-0 truncate">{p.code}</Code>
                       <ProductName p={p} className="min-w-0 flex-1 truncate text-[13px]" />
+                      <span className="shrink-0 text-[12px] text-slate-500">{p.brand}</span>
                       {listed && <Badge tone="blue">on list ×{listed.qty}</Badge>}
                       <span className={cn("w-24 shrink-0 text-right text-[12px] font-medium tabular", have > 0 ? "text-in" : "text-slate-400")}>
                         {have > 0 ? `${have} ${mode === "reserve" ? "free" : "in stock"}` : mode === "reserve" ? "None free" : "Out of stock"}

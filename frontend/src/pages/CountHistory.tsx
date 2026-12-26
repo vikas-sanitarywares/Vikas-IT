@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ClipboardCheck, ClipboardList, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthGate";
 import { Button } from "@/components/ui/button";
@@ -31,9 +31,9 @@ export default function CountHistoryPage() {
     setBusy(true);
     try {
       const r = await api.deleteCount(del.id);
-      toast.success(`Count ${r.no} (${r.rack}) deleted. Stock recalculated.`);
+      done("Stock count deleted", `Count ${r.no} (${r.rack}). Stock recalculated.`);
       await refresh();
-    } catch (e) { toast.error(e instanceof Error ? e.message : String(e), { duration: 10000 }); }
+    } catch (e) { failed(e); }
     finally { setBusy(false); setDel(null); }
   };
   React.useEffect(() => {

@@ -1,11 +1,12 @@
 // Shared product pieces: search box, add / edit dialog, unknown-barcode dialog.
 import * as React from "react";
 import { ArrowDownToLine, ArrowUpFromLine, BookmarkCheck, BookmarkX, Search, ScanBarcode, Link2, Plus, X } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { api, ApiError, type Movement, type Product } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useProduct, useRefreshStock } from "@/lib/queries";
 import { Button } from "./ui/button";
+import { BrandSelect } from "./BrandSelect";
 import { useAuth } from "./AuthGate";
 import { Badge, Callout, Code, Field, Input, Spinner } from "./ui/primitives";
 import { ConfirmDialog, Dialog, DialogBody, DialogContent, DialogFooter, DialogClose } from "./ui/overlays";
@@ -116,7 +117,7 @@ export function ProductPicker({ onPick, placeholder = "Scan a barcode, or type a
     return () => clearTimeout(t);
   }, [q]);
 
-  const pick = (p: Product) => { seq.current++; setQ(""); setItems([]); setOpen(false); onPick(p); };
+  const pick = (p: Product) => { seq.current++; setBusy(false); setQ(""); setItems([]); setOpen(false); onPick(p); };
 
   const onKeyDown = async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -168,8 +169,10 @@ export function ProductPicker({ onPick, placeholder = "Scan a barcode, or type a
               onMouseEnter={() => setSel(i)}
               className={cn("flex cursor-pointer items-center gap-3 rounded px-2.5 py-1.5", i === sel && "bg-slate-100")}
             >
-              <Code className="w-32 shrink-0 truncate">{p.code}</Code>
-              <ProductName p={p} className="min-w-0 flex-1 truncate text-[13px]" />
+              <div className="min-w-0 flex-1">
+                <ProductName p={p} className="block truncate text-[13px]" />
+                <span className="flex items-center gap-1.5 text-[12px] text-slate-500"><Code className="truncate">{p.code}</Code>· {p.brand}</span>
+              </div>
               <span className={cn("shrink-0 text-[12px] font-medium tabular", p.balance > 0 ? "text-in" : "text-slate-400")}>
                 {p.balance > 0 ? `${p.balance} available` : "Out of stock"}
               </span>
@@ -193,7 +196,7 @@ export function ProductFormDialog({ open, onOpenChange, product, initialCode = "
 }) {
   const [code, setCode] = React.useState("");
   const [desc, setDesc] = React.useState("");
-  const [brand, setBrand] = React.useState("Kohler");
+  const [brand, setBrand] = React.useState("");
   const [unit, setUnit] = React.useState("Nos");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -202,7 +205,7 @@ export function ProductFormDialog({ open, onOpenChange, product, initialCode = "
     if (open) {
       setCode(product?.code ?? initialCode);
       setDesc(product?.description ?? "");
-      setBrand(product?.brand ?? "Kohler");
+      setBrand(product?.brand ?? "");
       setUnit(product?.unit ?? "Nos");
       setError("");
     }
@@ -217,11 +220,11 @@ export function ProductFormDialog({ open, onOpenChange, product, initialCode = "
         ? await api.updateProduct(product.id, { description: desc, brand, unit })
         : await api.addProduct({ code, description: desc, brand, unit, barcode: barcode && barcode !== code ? barcode : undefined });
       await refresh();
-      toast.success(product ? `Saved ${p.code}` : `Added ${p.code}`);
+      done(product ? "Product updated" : "Product added", `${p.description} (${p.code}) · ${p.brand}`);
       onOpenChange(false);
       onSaved?.(p);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(err instanceof Error ? err.message : String(err)); failed(err);
     } finally {
       setBusy(false);
     }
@@ -235,16 +238,17 @@ export function ProductFormDialog({ open, onOpenChange, product, initialCode = "
       >
         <form onSubmit={save}>
           <DialogBody>
-            <div className="grid grid-cols-[1fr_140px_100px] gap-3">
+            <div className="grid grid-cols-[1fr_100px] gap-3">
               <Field label="Product code">
                 <Input value={code} onChange={(e) => setCode(e.target.value)} disabled={!!product} required className="font-mono" autoFocus={!product} />
-              </Field>
-              <Field label="Brand">
-                <Input value={brand} onChange={(e) => setBrand(e.target.value)} />
               </Field>
               <Field label="Unit">
                 <Input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="Nos" />
               </Field>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-medium text-slate-600">Brand</span>
+              <BrandSelect value={brand} onChange={setBrand} />
             </div>
             <Field label="Description">
               <Input value={desc} onChange={(e) => setDesc(e.target.value)} required autoFocus={!!product} placeholder="e.g. Accent Soap Dish AF" />
@@ -254,7 +258,7 @@ export function ProductFormDialog({ open, onOpenChange, product, initialCode = "
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
-            <Button type="submit" disabled={busy || !desc.trim()}>{product ? "Save details" : "Add product"}</Button>
+            <Button type="submit" disabled={busy || !desc.trim() || !brand}>{product ? "Save details" : "Add product"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -282,9 +286,9 @@ function BarcodeEditor({ productId }: { productId: number }) {
       await api.linkBarcode(b, productId);
       setCode("");
       await refresh();
-      toast.success(`Barcode ${b} now scans as this product`);
+      done("Barcode added", `${b} now scans as this product`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(err instanceof Error ? err.message : String(err)); failed(err);
     } finally {
       setBusy(false);
     }
@@ -294,9 +298,9 @@ function BarcodeEditor({ productId }: { productId: number }) {
     try {
       await api.unlinkBarcode(removing);
       await refresh();
-      toast.success(`Removed barcode ${removing}`);
+      done("Barcode removed", removing);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      failed(err);
     }
     setRemoving(null);
   };
@@ -347,12 +351,12 @@ export function UnknownBarcodeDialog({ code, onDone }: { code: string | null; on
     try {
       const linked = await api.linkBarcode(code, p.id, force);
       await refresh();
-      toast.success(`Barcode ${code} now scans as ${linked.code}`);
+      done("Barcode added", `${code} now scans as ${linked.code}`);
       onDone(linked);
     } catch (e) {
       if (e instanceof ApiError && e.data.in_use && isAdmin) setMove({ product: p, message: e.message });
-      else if (e instanceof ApiError && e.data.in_use) toast.error(`${e.message}. Only an admin can move it to another product.`);
-      else toast.error(e instanceof Error ? e.message : String(e));
+      else if (e instanceof ApiError && e.data.in_use) failed(`${e.message}. Only an admin can move it to another product.`);
+      else failed(e);
     }
   };
 

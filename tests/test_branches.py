@@ -322,7 +322,7 @@ def test_view_only_login(app, admin):
     assert v.get("/api/products", headers={"X-Branch": "Ernakulam"}).json[0]["balance"] == 3
     assert v.get("/api/lookup?code=882IN-NA").status_code == 200
     # Every other route of the app is refused, reading or writing.
-    allowed = {("GET", "/api/config"), ("GET", "/api/products"), ("GET", "/api/products/1"), ("GET", "/api/lookup"),
+    allowed = {("GET", "/api/config"), ("GET", "/api/products"), ("GET", "/api/products/1"), ("GET", "/api/lookup"), ("GET", "/api/brands"),
                ("POST", "/api/auth/logout"), ("GET", "/api/auth/status"), ("POST", "/api/auth/login"), ("POST", "/api/auth/setup")}
     tried = 0
     for rule in app.url_map.iter_rules():

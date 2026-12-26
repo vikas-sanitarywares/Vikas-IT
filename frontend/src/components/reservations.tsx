@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowUpFromLine, Pencil } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { useAuth } from "@/components/AuthGate";
 import { PartyInput } from "@/components/PartyInput";
 import { ProductName } from "@/components/products";
@@ -61,10 +61,10 @@ export function ReservationActions({ r, onLeave }: { r: Reservation; onLeave?: (
     setBusy(true);
     try {
       await api.cancelReservation(r.id);
-      toast.success(`Released ${r.remaining} of ${r.code}. They are free to sell again.`);
+      done("Reservation released", `${r.remaining} of ${r.code} for ${r.customer}. Free to sell again.`);
       setAsking(false);
       await refresh();
-    } catch (e) { toast.error(message(e)); }
+    } catch (e) { failed(message(e)); }
     finally { setBusy(false); }
   };
   return (
@@ -105,10 +105,10 @@ function EditReservation({ r, onClose }: { r: Reservation; onClose: () => void }
     setError("");
     try {
       await api.editReservation(r.id, { qty: n, reserved_until: until, customer, executive, remarks });
-      toast.success("Reservation changed");
+      done("Reservation updated", `${r.code} · ${customer}`);
       await refresh();
       onClose();
-    } catch (err) { setError(message(err)); setBusy(false); }
+    } catch (err) { setError(message(err)); failed(message(err)); setBusy(false); }
   };
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
@@ -184,9 +184,10 @@ export function OverdueReservations() {
     try {
       if (keep) await api.editReservation(r.id, { reserved_until: addDays(today, RESERVE_DAYS) });
       else await api.cancelReservation(r.id);
-      toast.success(keep ? `Kept for ${r.customer} until ${fmtDate(addDays(today, RESERVE_DAYS))}` : `Released ${r.remaining} of ${r.code}. They are free to sell again.`);
+      if (keep) done("Reservation extended", `${r.code} is kept for ${r.customer} until ${fmtDate(addDays(today, RESERVE_DAYS))}`);
+      else done("Reservation released", `${r.remaining} of ${r.code} for ${r.customer}. Free to sell again.`);
       await refresh();
-    } catch (e) { toast.error(message(e)); }
+    } catch (e) { failed(message(e)); }
     finally { setBusy(null); }
   };
   return (

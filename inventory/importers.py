@@ -1,14 +1,20 @@
 """Read the Excel reports the shop already has.
 
 * Stock Master  (SNo | Short | Description | Brand)  -> products
+* Brand list    (Id | Code number | Make | Description | ...), .csv or .xlsx -> products
 * Stock Ledger  (one product, SNo | Date | Voucher No | Branch | Party | SKU |
   Receipts Quantity | Issues Quantity | Balance)      -> that product's movements
 * Opening stock (Code | Qty, header row anywhere)      -> opening figures
 """
+import csv
 import datetime as dt
+import io
+import itertools
 import re
+import zipfile
 
 import openpyxl
+from openpyxl.utils.exceptions import InvalidFileException
 
 from . import db
 
@@ -17,10 +23,12 @@ def _norm(v):
     return re.sub(r"[^a-z]", "", str(v or "").lower())
 
 
-def _find_header(ws, wanted, max_rows=20):
+def _find_header(rows, wanted, max_rows=20):
     """Find the header row: the first row containing all `wanted` names.
     Returns (row_number, {name: column_index})."""
-    for r_idx, row in enumerate(ws.iter_rows(min_row=1, max_row=max_rows, values_only=True), start=1):
+    if hasattr(rows, "iter_rows"):   # a worksheet
+        rows = rows.iter_rows(min_row=1, max_row=max_rows, values_only=True)
+    for r_idx, row in enumerate(itertools.islice(rows, max_rows), start=1):
         cols = {_norm(v): i for i, v in enumerate(row) if v is not None}
         found = {}
         for name, aliases in wanted.items():
@@ -54,32 +62,93 @@ def _to_int(v):
     return int(round(float(v)))
 
 
-def import_master(conn, fileobj):
-    ws = openpyxl.load_workbook(fileobj, read_only=True, data_only=True).active
-    hdr, cols = _find_header(ws, {
-        "code": ["short", "code", "productcode", "productid", "itemcode"],
+def _table(data):
+    """The rows of an uploaded .xlsx or .csv file, as tuples."""
+    if data[:2] == b"PK":
+        try:
+            ws = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True).active
+            return list(ws.iter_rows(values_only=True))
+        except (zipfile.BadZipFile, InvalidFileException, KeyError):
+            raise ValueError("This Excel file can't be opened. Save it again as .xlsx and try once more.") from None
+    if b"\0" in data[:2000]:
+        raise ValueError("Use an Excel file (.xlsx) or a CSV file (.csv)")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252", errors="replace")   # saved as plain CSV by Excel on Windows
+    first = text.split("\n", 1)[0]
+    try:
+        return [tuple(r) for r in csv.reader(io.StringIO(text, newline=""), delimiter=max(",;\t", key=first.count))]
+    except csv.Error:
+        raise ValueError("This CSV file can't be read. Open it in Excel, save it as .xlsx and try again.") from None
+
+
+def import_master(conn, fileobj, brand, apply=False):
+    """A brand's product list, from the Stock Master Excel (Short, Description,
+    Brand) or the CSV export (Code number, Make, Description), either as .xlsx or .csv.
+
+    Rows are sorted into: new, renamed (the name changes), same, repeated (code
+    already listed above in the file), clashes (the code is in use by another brand
+    or as another product's barcode; never changed) and problems (left out).
+    With apply=False nothing is written."""
+    brand = db.brand_name(conn, brand)
+    table = _table(fileobj.read())
+    hdr, cols = _find_header(table, {
+        "code": ["short", "codenumber", "code", "productcode", "productid", "itemcode"],
         "description": ["description", "productname", "name"],
     })
-    brand_col = None
-    for r in ws.iter_rows(min_row=hdr, max_row=hdr, values_only=True):
-        for i, v in enumerate(r):
-            if _norm(v) == "brand":
-                brand_col = i
-    rows, skipped = [], []
-    for row in ws.iter_rows(min_row=hdr + 1, values_only=True):
-        code = row[cols["code"]] if cols["code"] < len(row) else None
-        desc = row[cols["description"]] if cols["description"] < len(row) else None
-        if code is None or str(code).strip() == "":
-            if desc and not str(desc).startswith(("Date", "User Name")):
-                skipped.append(str(desc))
-            continue
-        if isinstance(code, float) and code.is_integer():
-            code = int(code)
-        brand = row[brand_col] if brand_col is not None and brand_col < len(row) else None
-        rows.append((str(code).strip(), str(desc or "").strip(), str(brand).strip() if brand else "Kohler"))
+    names = {_norm(v): i for i, v in reversed(list(enumerate(table[hdr - 1])))}
+    cols["brand"] = names.get("brand", names.get("make"))
+    rows, others, problems = [], {}, []
+    for n, row in enumerate(table[hdr:], start=hdr + 1):
+        get = lambda k: " ".join(_cell_text(row[cols[k]]).split()) if cols[k] is not None and cols[k] < len(row) else ""  # noqa: E731
+        code, desc, own = get("code"), get("description"), get("brand")
+        item = {"row": n, "code": code, "description": desc}
+        if not code:
+            if desc and not desc.startswith(("Date", "User Name")):
+                problems.append(item | {"why": "No product code"})
+        elif own and own.lower() != brand.lower():
+            others.setdefault(own.lower(), own)
+            problems.append(item | {"why": f"Belongs to {own}, not {brand}"})
+        elif re.fullmatch(r"\d+(\.\d+)?[eE]\+?\d+", code):
+            problems.append(item | {"why": "Excel changed this code into a number. Type the code again in the file"})
+        else:
+            rows.append(item)
+    if others and not rows:
+        raise ValueError(f"This file is for {', '.join(others.values())}, not {brand}. Choose the right brand or another file.")
+
+    def sort_rows():
+        products = {r["code"].lower(): r for r in
+                    conn.execute("SELECT id, code, description, brand FROM products").fetchall()}
+        linked = {r["barcode"].lower(): r["code"] for r in conn.execute(
+            "SELECT b.barcode, p.code FROM barcodes b JOIN products p ON p.id = b.product_id").fetchall()}
+        out = {"new": [], "renamed": [], "same": [], "repeated": [], "clashes": [], "problems": problems}
+        seen = set()
+        for item in rows:
+            key = item["code"].lower()
+            p = products.get(key)
+            if key in seen:
+                out["repeated"].append(item)
+                continue
+            seen.add(key)
+            if p is None and key in linked:
+                out["clashes"].append(item | {"why": f"Already a barcode of {linked[key]}"})
+            elif p is None:
+                out["new"].append(item)
+            elif p["brand"].lower() != brand.lower():
+                out["clashes"].append(item | {"why": f"Already in the list under {p['brand']}: {p['description'] or 'no description'}"})
+            elif item["description"] and item["description"] != " ".join(p["description"].split()):
+                out["renamed"].append(item | {"was": p["description"]})
+            else:
+                out["same"].append(item)
+        return out
+
+    if not apply:
+        return sort_rows() | {"brand": brand, "applied": False}
     with db.tx(conn):   # saved in a few batches: fast also on an online database
-        added, updated = db.upsert_products(conn, rows)
-    return {"added": added, "updated": updated, "skipped_no_code": skipped}
+        out = sort_rows()
+        db.upsert_products(conn, [(r["code"], r["description"], brand) for r in out["new"] + out["renamed"]])
+    return out | {"brand": brand, "applied": True}
 
 
 def import_ledger(conn, fileobj, replace=False, branch=None):

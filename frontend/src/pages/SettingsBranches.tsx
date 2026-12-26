@@ -2,7 +2,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin, Pencil, Plus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
 import { Badge, Callout, Card, CardHeader, ErrorState, Field, Input, Loading, Segmented } from "@/components/ui/primitives";
 import { ConfirmDialog, Dialog, DialogBody, DialogClose, DialogContent, DialogFooter } from "@/components/ui/overlays";
@@ -31,10 +31,10 @@ export function Branches() {
     try {
       await api.deleteBranch(removing.id);
       if (useBranchStore.getState().branch === removing.name) useBranchStore.getState().setBranch("");
-      toast.success(`Removed ${removing.name}`);
+      done("Branch removed", removing.name);
       await refresh();
     } catch (e) {
-      toast.error(errText(e));
+      failed(errText(e));
     }
     setRemoving(null);
   };
@@ -96,7 +96,7 @@ export function Branches() {
         onClose={() => setAdding(false)}
         onSave={async (b) => {
           const r = await api.addBranch(b);
-          toast.success(`Added ${r.name}`);
+          done("Branch added", r.name);
           await refresh();
         }}
       />
@@ -113,7 +113,7 @@ export function Branches() {
           const r = await api.updateBranch(editing!.id, b);
           const store = useBranchStore.getState();
           if (store.branch === r.old) store.setBranch(r.name);
-          toast.success(r.old === r.name ? `Saved ${r.name}` : `Renamed ${r.old} to ${r.name}`);
+          done("Branch updated", r.old === r.name ? r.name : `${r.old} is now ${r.name}`);
           await refresh();
         }}
       />
@@ -152,7 +152,7 @@ function BranchDialog({ open, branch, places, warning, onClose, onSave }: {
       await onSave({ name: name.trim(), place, kind });
       onClose();
     } catch (err) {
-      setError(errText(err));
+      setError(errText(err)); failed(errText(err));
     } finally {
       setBusy(false);
     }

@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, FileCheck2, History, Save } from "lucide-react";
-import { toast } from "sonner";
+import { done as notify, failed } from "@/lib/notify";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { FilePick } from "@/components/FilePick";
 import { GstResultView } from "@/components/GstResult";
@@ -39,7 +39,8 @@ export default function GstComparePage() {
       const result = await api.compareGst(files);
       setDone((d) => ({ files, result, n: (d?.n ?? 0) + 1 }));
       setSaved(null);
-    } catch (e) { clear(); setError(errText(e)); }
+      notify("GST comparison ready", `${official.name} and ${own.name}`);
+    } catch (e) { clear(); setError(errText(e)); failed(errText(e)); }
     finally { setBusy(""); }
   };
   const save = async () => {
@@ -47,9 +48,9 @@ export default function GstComparePage() {
     setBusy("save");
     try {
       setSaved(await api.saveGst(done.files));
-      toast.success("Saved to GST history");
+      notify("GST comparison saved", "Open it any time in GST history");
       await qc.invalidateQueries({ queryKey: ["gst-history"] });
-    } catch (e) { toast.error(errText(e), { duration: 10000 }); }
+    } catch (e) { failed(errText(e)); }
     finally { setBusy(""); }
   };
 

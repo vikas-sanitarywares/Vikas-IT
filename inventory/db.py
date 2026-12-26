@@ -70,6 +70,12 @@ CREATE TABLE IF NOT EXISTS branch_details (
     kind       TEXT NOT NULL CHECK (kind IN ('warehouse','store'))
 );
 
+-- Brands added by the admin, offered when importing products even before any
+-- product has them.
+CREATE TABLE IF NOT EXISTS saved_brands (
+    name       TEXT PRIMARY KEY
+);
+
 -- Stock counts (see counts.py). Product code and name are copied into the items
 -- so the history stays readable even if the product is later deleted.
 CREATE TABLE IF NOT EXISTS stock_takings (
@@ -539,6 +545,38 @@ def upsert_product(conn, code, description, brand="Kohler", unit="Nos"):
         (code, description, brand or "Kohler", unit or "Nos"),
     )
     return "added"
+
+
+BRANDS = ("Kohler", "Cera", "Jaquar", "Artize")
+
+
+def brands(conn):
+    """The shop's brands, then those saved by the admin and any others in use."""
+    saved = [r["name"] for r in conn.execute("SELECT name FROM saved_brands ORDER BY name").fetchall()]
+    used = [r["brand"] for r in conn.execute("SELECT DISTINCT brand FROM products ORDER BY brand").fetchall()]
+    out = {}
+    for b in [*BRANDS, *saved, *used]:
+        out.setdefault(b.lower(), b)
+    return list(out.values())
+
+
+def brand_name(conn, value):
+    """The brand in its one spelling: "CERA" is the same as Cera."""
+    name = " ".join(str(value or "").split())
+    if not name:
+        raise ValueError("Choose the brand")
+    if len(name) > 40:
+        raise ValueError("Keep the brand under 40 characters")
+    return next((b for b in brands(conn) if b.lower() == name.lower()), name)
+
+
+def save_brand(conn, value):
+    """Keep a new brand in the list. A brand that is there already is not added
+    again, however it is spelled. Returns its name in the list."""
+    name = brand_name(conn, value)
+    if name not in brands(conn):
+        conn.execute("INSERT INTO saved_brands (name) VALUES (?) ON CONFLICT DO NOTHING", (name,))
+    return name
 
 
 BATCH = 400   # rows per INSERT statement in bulk imports

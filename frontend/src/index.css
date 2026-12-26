@@ -34,7 +34,7 @@
 .row-flash > td { animation: row-flash 1.2s ease-out; }
 
 @media print {
-  .no-print { display: none !important; }
+  .no-print, [data-sonner-toaster] { display: none !important; }
   .print-only { display: block !important; }
   body { background: #fff; font-size: 11px; }
   .print-plain { border: 0 !important; box-shadow: none !important; }

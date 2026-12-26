@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, Code, EmptyState, ErrorState, Field, Input, Loading, Segmented } from "@/components/ui/primitives";
 import { Table, TBody, TD, TFoot, TH, THead, TR } from "@/components/ui/table";
 import { api, type Reservation } from "@/lib/api";
+import { done } from "@/lib/notify";
 import { useConfig, useReservations } from "@/lib/queries";
 import { cn, fmtDate, fmtNum } from "@/lib/utils";
 
@@ -57,7 +58,7 @@ export default function ReservationsPage() {
           <div className="ml-auto flex items-center gap-2">
             <Button variant="outline" disabled={off} onClick={() => window.print()}><Printer />Print</Button>
             <Button variant="outline" asChild disabled={off}>
-              <a href={off ? undefined : api.reservationsExcelUrl({ state, from, to, q })} aria-disabled={off} className={cn(off && "pointer-events-none opacity-50")}><Download />Excel</a>
+              <a onClick={() => done("Excel download started", "Reservations")} href={off ? undefined : api.reservationsExcelUrl({ state, from, to, q })} aria-disabled={off} className={cn(off && "pointer-events-none opacity-50")}><Download />Excel</a>
             </Button>
           </div>
         </div>

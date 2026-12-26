@@ -84,16 +84,18 @@ export function ConfirmDialog({ open, onOpenChange, title, children, confirmLabe
 }
 
 // ------------------------------------------------------------------ Select
-export function Select({ value, onValueChange, options, className, prefix, ariaLabel }: {
+export function Select({ value, onValueChange, options, className, prefix, ariaLabel, placeholder }: {
   value: string;
   onValueChange: (v: string) => void;
   options: { value: string; label: string }[];
   className?: string;
   prefix?: string;
   ariaLabel?: string;
+  /** Shown while nothing is chosen (value ""), when "" is not one of the options. */
+  placeholder?: string;
 }) {
   // Radix Select can't hold an empty value, so "" is stored as "__all".
-  const enc = (v: string) => (v === "" ? "__all" : v);
+  const enc = (v: string) => (v === "" && !placeholder ? "__all" : v);
   return (
     <SelectPrimitive.Root value={enc(value)} onValueChange={(v) => onValueChange(v === "__all" ? "" : v)}>
       <SelectPrimitive.Trigger
@@ -106,7 +108,7 @@ export function Select({ value, onValueChange, options, className, prefix, ariaL
       >
         <span className="truncate">
           {prefix && <span className="text-slate-500">{prefix} </span>}
-          <SelectPrimitive.Value />
+          <SelectPrimitive.Value placeholder={placeholder} />
         </span>
         <SelectPrimitive.Icon>
           <ChevronDown className="size-3.5 text-slate-500" />

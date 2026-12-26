@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, ChevronRight, Download, FileSpreadsheet, Info, Pencil, Printer, Trash2, Inbox } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthGate";
 import { Button } from "@/components/ui/button";
@@ -69,10 +69,10 @@ export default function ProductPage() {
     try {
       const r = await api.deleteProducts([id]);
       if (!r.deleted.length) throw new Error("This product has stock entries, so it was kept.");
-      toast.success(`Deleted product ${r.deleted[0]}`);
+      done("Product deleted", r.deleted[0]);
       await refresh();
       navigate("/inventory");
-    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { failed(e); }
     finally { setAskDeleteProduct(false); }
   };
 
@@ -84,12 +84,12 @@ export default function ProductPage() {
     if (!del) return;
     try {
       await api.deleteMovement(del.id);
-      toast.success("Entry deleted. Stock recalculated.");
+      done("Stock entry deleted", "Stock recalculated");
       setDel(null);
       setOpen(null);
       await refresh();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      failed(e);
       setDel(null);
     }
   };
@@ -204,7 +204,7 @@ export default function ProductPage() {
                   <div className="no-print flex items-center gap-2">
                     <Button variant="outline" size="sm" onClick={() => window.print()} disabled={!L}><Printer />Print</Button>
                     <Button variant="outline" size="sm" asChild>
-                      <a href={api.ledgerExcelUrl(id, from, to, show)}><Download />Excel</a>
+                      <a href={api.ledgerExcelUrl(id, from, to, show)} onClick={() => done("Excel download started", "Stock ledger")}><Download />Excel</a>
                     </Button>
                   </div>
                 }

@@ -95,11 +95,12 @@ ADMIN_ONLY = [
     ("GET", "/api/branches"), ("POST", "/api/branches"), ("PATCH", "/api/branches/"),
     ("DELETE", "/api/branches/"), ("POST", "/api/movements/delete"), ("POST", "/api/products/delete"),
     ("DELETE", "/api/stock-counts/"), ("POST", "/api/gst/"), ("GET", "/api/gst/"),
-    ("DELETE", "/api/gst/"),
+    ("DELETE", "/api/gst/"), ("POST", "/api/brands"),
 ]
 # A view-only account may use nothing but these (method, whole path).
 VIEWER_MAY = [
     ("GET", r"/api/config"), ("GET", r"/api/products"), ("GET", r"/api/products/\d+"),
+    ("GET", r"/api/brands"),
     ("GET", r"/api/lookup"), ("POST", r"/api/auth/logout"),
 ]
 # An accounts user may use nothing but these.

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { CheckCircle2, FileSpreadsheet, Printer, Search } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
 import { Badge, Callout, Card, CardHeader, Code, EmptyState, Input, Spinner } from "@/components/ui/primitives";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -65,8 +65,9 @@ export function GstResultView({ result, files, excel, save, saved }: {
       a.href = url;
       a.download = `${fileName(only?.group)}.xlsx`;
       a.click();
+      done("Excel downloaded", a.download);
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    } catch (e) { toast.error(e instanceof Error ? e.message : String(e), { duration: 10000 }); }
+    } catch (e) { failed(e); }
     finally { setBusy(""); }
   };
 

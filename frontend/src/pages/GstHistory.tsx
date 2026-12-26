@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileCheck2, History, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthGate";
 import { GROUPS, GstResultView, monthName } from "@/components/GstResult";
@@ -22,10 +22,10 @@ function DeleteDialog({ c, onClose, onDeleted }: { c: GstSaved | null; onClose: 
     setBusy(true);
     try {
       await api.deleteGst(c.id);
-      toast.success("Comparison deleted from the history");
+      done("GST comparison deleted");
       onDeleted?.();
       await qc.invalidateQueries({ queryKey: ["gst-history"], exact: true });
-    } catch (e) { toast.error(e instanceof Error ? e.message : String(e), { duration: 10000 }); }
+    } catch (e) { failed(e); }
     finally { setBusy(false); onClose(); }
   };
   return (

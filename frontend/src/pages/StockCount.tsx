@@ -2,7 +2,7 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ClipboardCheck, ClipboardList, FileClock, Minus, Plus, RotateCcw, X } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Callout, Card, CardHeader, Code, EmptyState, Field, Input } from "@/components/ui/primitives";
@@ -136,7 +136,7 @@ function StockCount({ branch }: { branch: string }) {
       setState("saved"); setStateNote(fmtTime(c.updated_at));
     } catch (e) {
       localStorage.removeItem(lastKey);
-      toast.error(e instanceof Error ? e.message : String(e));
+      failed(e);
       void overview.refetch();
     } finally { setOpening(false); }
   };
@@ -160,7 +160,7 @@ function StockCount({ branch }: { branch: string }) {
     const ok = await flush();
     setBusy(false);
     if (!ok) return;
-    toast.success("Draft saved. Open it from the drafts list to carry on.");
+    done("Draft saved", "Open it from the drafts list to carry on");
     clear();
     await qc.invalidateQueries({ queryKey: ["stock-count"] });
   };
@@ -171,14 +171,14 @@ function StockCount({ branch }: { branch: string }) {
       if (id === draftId) { dirty.current = false; await queue.current; }
       if (id) await api.discardCountDraft(id);
       if (id === draftId) clear();
-      toast.success("Draft discarded");
-    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+      done("Draft discarded");
+    } catch (e) { failed(e); }
     finally { setBusy(false); setAsk(""); setDiscardId(null); await qc.invalidateQueries({ queryKey: ["stock-count"] }); }
   };
   const startNew = async () => {
     setBusy(true);
-    try { await api.newStockTaking(); setSaved(null); toast.success("New stock-taking started. The next count is Count 1."); }
-    catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    try { await api.newStockTaking(); setSaved(null); done("New stock-taking started", "The next count is Count 1"); }
+    catch (e) { failed(e); }
     finally { setBusy(false); setAsk(""); await qc.invalidateQueries({ queryKey: ["stock-count"] }); }
   };
 
@@ -223,10 +223,11 @@ function StockCount({ branch }: { branch: string }) {
       clear();
       localStorage.removeItem(oldKey);
       setSaved(r);
+      done("Stock count saved", `Count ${r.no} (${r.rack}): ${r.results.length} product${r.results.length === 1 ? "" : "s"} counted, ${r.adjusted} changed`);
       await refresh();
     } catch (e) {
       dirty.current = true;
-      setError(e instanceof Error ? e.message : String(e));
+      setError(e instanceof Error ? e.message : String(e)); failed(e);
     } finally { setBusy(false); setAsk(""); }
   };
 

@@ -2,7 +2,7 @@
 import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 12;
+export const EXPECTED_API_VERSION = 13;
 
 export type Direction = "IN" | "OUT";
 /** RESERVED / RELEASED appear in Movement History only: they move no stock. */
@@ -66,6 +66,13 @@ export interface Movement {
   code?: string;
   description?: string;
   balance?: number;
+}
+
+/** A row of a checked product file. was = the name now; why = the reason it is left out. */
+export interface ProductImportRow { row: number; code: string; description: string; was?: string; why?: string }
+export interface ProductCheck extends Record<"new" | "renamed" | "same" | "repeated" | "clashes" | "problems", ProductImportRow[]> {
+  brand: string;
+  applied: boolean;
 }
 
 /** One product held for a customer. Products reserved together share `no`. */
@@ -334,7 +341,7 @@ async function gstBlob(url: string, init?: RequestInit) {
 export const api = {
   config: () => request<Config>("/api/config"),
   summary: () => request<Summary>("/api/summary?limit=10"),
-  products: () => request<Product[]>("/api/products?limit=5000"),
+  products: () => request<Product[]>("/api/products?limit=50000"),
   search: (q: string, limit = 20) => request<Product[]>(`/api/products?${qs({ q, limit })}`),
   product: (id: number) => request<Product>(`/api/products/${id}`),
   updateProduct: (id: number, body: { description?: string; brand?: string; unit?: string }) =>
@@ -401,6 +408,8 @@ export const api = {
   unlinkBarcode: (barcode: string) =>
     request<{ ok: true }>(`/api/barcodes/${encodeURIComponent(barcode)}`, { method: "DELETE" }),
   parties: (q: string, kind = "") => request<string[]>(`/api/parties?${qs({ q, kind })}`),
+  brands: () => request<string[]>("/api/brands"),
+  saveBrand: (name: string) => request<{ name: string; brands: string[] }>("/api/brands", json("POST", { name })),
   upload: <T,>(path: string, form: FormData) => request<T>(path, { method: "POST", body: form }),
 
   compareGst: (f: GstFiles) => request<GstResult>("/api/gst/compare", { method: "POST", body: gstForm(f) }),

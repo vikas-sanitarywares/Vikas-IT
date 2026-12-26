@@ -23,7 +23,7 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 12
+API_VERSION = 13
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
@@ -155,7 +155,7 @@ def create_app(db_path=None):
     def products():
         rows = db.search_products(
             conn(), request.args.get("q", ""),
-            limit=min(int(request.args.get("limit", 100)), 5000),
+            limit=min(int(request.args.get("limit", 100)), 50000),
             offset=int(request.args.get("offset", 0)),
             in_stock_only=request.args.get("in_stock") == "1",
             stock=request.args.get("stock") or None,
@@ -187,12 +187,30 @@ def create_app(db_path=None):
         if db.find_product(c, code):
             raise ValueError(f"{code} already exists")
         with db.tx(c):
-            db.upsert_product(c, code, b["description"].strip(), b.get("brand") or "Kohler",
+            db.upsert_product(c, code, b["description"].strip(), listed_brand(c, b.get("brand") or "Kohler"),
                               (b.get("unit") or "").strip() or "Nos")
             p = db.find_product(c, code)
             if b.get("barcode") and b["barcode"].strip().lower() != code.lower():
                 db.link_barcode(c, b["barcode"], p["id"])
         return jsonify(product_json(p)), 201
+
+    def listed_brand(c, value):
+        """A brand typed for one product, as it is in the list. Only an admin adds to the list."""
+        name = db.brand_name(c, value)
+        if g.user["role"] != "admin" and name not in db.brands(c):
+            raise ValueError(f"{name} is not in the brand list. Ask an admin to add it.")
+        return name
+
+    @app.get("/api/brands")
+    def brands():
+        return jsonify(db.brands(conn()))
+
+    @app.post("/api/brands")
+    def save_brand():
+        c = conn()
+        with db.tx(c):
+            name = db.save_brand(c, body().get("name"))
+        return jsonify(name=name, brands=db.brands(c)), 201
 
     @app.get("/api/products/with-entries")
     def products_with_entries():
@@ -211,7 +229,8 @@ def create_app(db_path=None):
         b = body()
         c = conn()
         with db.tx(c):
-            db.update_product(c, pid, b.get("description"), b.get("brand"), b.get("unit"))
+            db.update_product(c, pid, b.get("description"),
+                              listed_brand(c, b["brand"]) if str(b.get("brand") or "").strip() else None, b.get("unit"))
         return jsonify(product_json(db.product_totals(c, pid, branch())))
 
     @app.get("/api/movements")
@@ -680,12 +699,14 @@ def create_app(db_path=None):
     def upload():
         f = request.files.get("file")
         if f is None or not f.filename:
-            raise ValueError("Choose an Excel file")
+            raise ValueError("Choose a file")
         return io.BytesIO(f.read())
 
     @app.post("/api/import/master")
     def imp_master():
-        return jsonify(importers.import_master(conn(), upload()))
+        """A brand's product list. Without apply=1 it only checks the file."""
+        return jsonify(importers.import_master(conn(), upload(), request.form.get("brand"),
+                                               apply=request.form.get("apply") == "1"))
 
     @app.post("/api/import/ledger")
     def imp_ledger():

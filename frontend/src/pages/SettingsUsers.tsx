@@ -2,7 +2,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Laptop, LogOut, Plus, Users as UsersIcon } from "lucide-react";
-import { toast } from "sonner";
+import { done, failed } from "@/lib/notify";
 import { useAuth } from "@/components/AuthGate";
 import { Button } from "@/components/ui/button";
 import { Badge, Callout, Card, CardHeader, EmptyState, ErrorState, Field, Input, Loading } from "@/components/ui/primitives";
@@ -76,23 +76,23 @@ export function MyAccount() {
     setError("");
     try {
       await api.changePassword(current, next);
-      toast.success("Password changed. Other devices were signed out.");
+      done("Password changed", "Other devices were signed out");
       setCurrent(""); setNext(""); setAgain("");
       sessions.refetch();
     } catch (err) {
-      setError(errText(err));
+      setError(errText(err)); failed(errText(err));
     } finally {
       setBusy(false);
     }
   };
   const endOne = async () => {
     if (!end) return;
-    try { await api.endSession(end.id); toast.success("Signed out that device"); } catch (e) { toast.error(errText(e)); }
+    try { await api.endSession(end.id); done("Device signed out"); } catch (e) { failed(errText(e)); }
     setEnd(null);
     sessions.refetch();
   };
   const endOthers = async () => {
-    try { await api.endOtherSessions(); toast.success("Signed out all other devices"); } catch (e) { toast.error(errText(e)); }
+    try { await api.endOtherSessions(); done("All other devices signed out"); } catch (e) { failed(errText(e)); }
     sessions.refetch();
   };
   const others = (sessions.data ?? []).filter((s) => !s.current).length;
@@ -146,7 +146,7 @@ export function Users() {
 
   const endOne = async () => {
     if (!end) return;
-    try { await api.endSession(end.id); toast.success(`Signed out ${end.name || end.username} on that device`); } catch (e) { toast.error(errText(e)); }
+    try { await api.endSession(end.id); done("Device signed out", end.name || end.username); } catch (e) { failed(errText(e)); }
     setEnd(null);
     refresh();
   };
@@ -231,11 +231,11 @@ function AddUserDialog({ open, onOpenChange, onSaved }: { open: boolean; onOpenC
     setError("");
     try {
       await api.addUser({ name, username: username.trim(), password, role, branch: role === "admin" || role === "accounts" ? "" : branch });
-      toast.success(`Added ${username.trim()}`);
+      done("User added", username.trim());
       onOpenChange(false);
       onSaved();
     } catch (err) {
-      setError(errText(err));
+      setError(errText(err)); failed(errText(err));
     } finally {
       setBusy(false);
     }
@@ -290,11 +290,11 @@ function EditUserDialog({ user, isSelf, onClose, onSaved }: { user: UserRow | nu
         active: active !== user.active ? active : undefined,
         password: password || undefined,
       });
-      toast.success(`Saved ${user.username}`);
+      done("User updated", user.username);
       onClose();
       onSaved();
     } catch (err) {
-      setError(errText(err));
+      setError(errText(err)); failed(errText(err));
     } finally {
       setBusy(false);
     }
@@ -303,12 +303,12 @@ function EditUserDialog({ user, isSelf, onClose, onSaved }: { user: UserRow | nu
     setBusy(true);
     try {
       await api.removeUser(user.id);
-      toast.success(`Removed ${user.username}`);
+      done("User removed", user.username);
       onClose();
       onSaved();
     } catch (err) {
       setAskRemove(false);
-      setError(errText(err));
+      setError(errText(err)); failed(errText(err));
     } finally {
       setBusy(false);
     }

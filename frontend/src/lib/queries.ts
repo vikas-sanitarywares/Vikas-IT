@@ -6,9 +6,12 @@ export const useConfig = () =>
 
 export const useSummary = () => useQuery({ queryKey: ["summary"], queryFn: api.summary });
 
-/** All products with their opening / in / out / balance. ~2,200 rows, loaded once and
+/** All products with their opening / in / out / balance. Several thousand rows, loaded once and
  *  filtered, sorted and paged in the browser. */
 export const useProducts = () => useQuery({ queryKey: ["products"], queryFn: api.products, staleTime: 30_000 });
+
+/** The shop's brands, with those saved in Product import. */
+export const useBrands = () => useQuery({ queryKey: ["brands"], queryFn: api.brands, staleTime: 60_000 });
 
 export const useWaiting = () => useQuery({ queryKey: ["waiting"], queryFn: api.waiting });
 
@@ -24,7 +27,7 @@ export function useRefreshStock() {
   const qc = useQueryClient();
   return () =>
     Promise.all(
-      ["summary", "products", "product", "ledger", "history", "barcodes", "waiting", "stock-count", "count-history", "reservations"].map((k) =>
+      ["summary", "brands", "products", "product", "ledger", "history", "barcodes", "waiting", "stock-count", "count-history", "reservations"].map((k) =>
         qc.invalidateQueries({ queryKey: [k] }),
       ),
     );
