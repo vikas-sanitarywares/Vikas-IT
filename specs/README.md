@@ -11,6 +11,8 @@ number. The rules every spec follows are in
 | [002](002-stock-count/spec.md) | Stock count: racks, numbering, drafts, history | Implemented |
 | [003](003-stock-reservations/spec.md) | Stock reservations, report, and reservations in Movement History | Implemented |
 | [004](004-accounts-and-branches/spec.md) | View only login, user removal, stock per branch, admin clean-up | Implemented |
+| [005](005-gst-input-comparison/spec.md) | GST input comparison and the Accounts login | Implemented |
+| [006](006-gst-comparison-history/spec.md) | Saved history of GST comparisons | Implemented |
 
 001 to 004 were written after the code ("as built"), so they have no plan or task
 list. From 005 on, each folder also holds `plan.md` and `tasks.md`, written before

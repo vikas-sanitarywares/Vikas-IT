@@ -15,6 +15,8 @@ import ReservationsPage from "./pages/Reservations";
 import HistoryPage from "./pages/History";
 import StockCountPage from "./pages/StockCount";
 import CountHistoryPage from "./pages/CountHistory";
+import GstComparePage from "./pages/GstCompare";
+import { GstHistoryPage, GstSavedPage } from "./pages/GstHistory";
 import SettingsPage from "./pages/Settings";
 
 const queryClient = new QueryClient({
@@ -35,6 +37,9 @@ const router = createHashRouter([
       { path: "/stock-count", element: <StockCountPage /> },
       { path: "/stock-count/history", element: <CountHistoryPage /> },
       { path: "/history", element: <HistoryPage /> },
+      { path: "/gst", element: <GstComparePage /> },
+      { path: "/gst/history", element: <GstHistoryPage /> },
+      { path: "/gst/history/:id", element: <GstSavedPage /> },
       { path: "/settings", element: <SettingsPage /> },
       { path: "/settings/:section", element: <SettingsPage /> },
       { path: "*", element: <Navigate to="/" replace /> },

@@ -31,6 +31,7 @@ PC, `run.bat` starts the same Flask app, which serves both.
 | `pg.py` | Postgres tables, and translation of the SQLite-style SQL |
 | `counts.py` | Stock count: racks, numbering, drafts, history |
 | `reservations.py` | Reserve, change, cancel, collect, reservation log |
+| `gst.py` | GST comparison: reads two Excel files, pairs the bills, makes the Excel, keeps saved results |
 | `importers.py` | Excel imports: products, opening stock, old ledgers, barcodes |
 
 SQL is written once, for SQLite. `pg.translate()` converts it for Postgres, so every
@@ -65,6 +66,7 @@ erDiagram
   movements |o--o| stock_count_items : "adjustment"
   users ||--o{ sessions : "signed-in devices"
   users ||--o| view_only : "view only login"
+  users ||--o| accounts_only : "accounts login"
   branches {
     text name "linked by name, not id"
   }
@@ -80,7 +82,9 @@ erDiagram
 | `reservations` | Product, customer, sales executive, quantity, dates, active or cancelled |
 | `reservation_moves` | Which stock out collected which reservation |
 | `reservation_log` | Every reserve and release, for Movement History |
-| `users`, `sessions`, `view_only` | Accounts, signed-in devices, and which accounts are view only |
+| `users`, `sessions` | Accounts and signed-in devices |
+| `view_only`, `accounts_only` | Which accounts have the View only or Accounts role |
+| `gst_comparisons` | Saved GST comparisons: month, file names, who and when, and the whole result as JSON. Never updated; not linked to stock |
 
 ### Rules that are easy to break
 
@@ -98,8 +102,9 @@ erDiagram
   `db.delete_movements()`, which also undo its link to a count or reservation.
 - **Reservation rows in Movement History** have negative ids. They are not movements
   and stay out of totals and the ledger.
-- **A view only account** is a `staff` row in `users` plus a row in `view_only`, so
-  the original table did not change.
+- **View only and Accounts users** are a `staff` row in `users` plus a row in
+  `view_only` or `accounts_only`, so the original table did not change. Read roles
+  with `ROLE_MARKS` and `with_role()`, never from `users.role` alone.
 
 ### Adding a table
 
@@ -128,11 +133,15 @@ to one is adding `users.branch` to PC databases older than branches.
 | Opening stock, Excel imports | ✓ | – | – |
 | Delete entries, counts or products | ✓ | – | – |
 | Users and branches | ✓ | – | – |
+| GST comparison and its history | ✓ | – | – |
+
+A fourth role, **Accounts**, has only the GST comparison, its history (without
+removing) and its own password and sessions: no branch, no stock.
 
 The check runs on the server before every `/api/` request, in `auth.py`:
 
 - `ADMIN_ONLY` lists what staff may **not** use. A new admin feature must be added.
-- `VIEWER_MAY` lists the only requests a view only login **may** use.
+- `VIEWER_MAY` and `ACCOUNTS_MAY` list the only requests those logins **may** use.
 - `branch()` in `app.py` gives the branch of the request. For staff it always comes
   from their account, never from what the browser sends. `need_branch()` refuses to
   record stock when no branch is chosen.
@@ -167,6 +176,7 @@ A session ends after 12 hours without use, or 7 days.
 | `tests/test_inventory.py` | Products, scanning, movements, ledger, counts, imports, Excel |
 | `tests/test_auth.py` | Sign-in, sessions, users |
 | `tests/test_branches.py` | Branch separation, roles, counts by rack, deleting |
+| `tests/test_gst.py` | GST comparison, and what an accounts login may reach |
 | `tests/test_reservations.py` | Reservations, report, history |
 | `tests/test_pg_connection.py` | Reconnecting to Postgres (Postgres only) |
 

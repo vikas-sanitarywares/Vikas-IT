@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Navigate, NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowDownToLine, ArrowUpFromLine, Check, ClipboardCheck, ClipboardList, ChevronRight, ChevronsUpDown, History, KeyRound, LayoutDashboard, Layers, LogOut, MapPin, Package, Settings, AlertTriangle, BookmarkCheck, RotateCw } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Check, ClipboardCheck, ClipboardList, ChevronRight, ChevronsUpDown, History, KeyRound, LayoutDashboard, Layers, LogOut, MapPin, Package, Settings, AlertTriangle, BookmarkCheck, FileCheck2, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useConfig, useReservations } from "@/lib/queries";
 import { EXPECTED_API_VERSION } from "@/lib/api";
@@ -22,15 +22,20 @@ const NAV = [
     { to: "/stock-count/history", label: "Stock count history", icon: ClipboardList },
     { to: "/history", label: "Movement History", icon: History },
   ] },
+  { title: "Accounts", items: [
+    { to: "/gst", label: "GST comparison", icon: FileCheck2, end: true },
+    { to: "/gst/history", label: "GST history", icon: ClipboardList },
+  ] },
   { title: "Administration", items: [{ to: "/settings", label: "Settings", icon: Settings }] },
 ];
 
 function Sidebar() {
   const config = useConfig();
   const drafts = useMovementStore((s) => s.drafts);
-  const { isViewer } = useAuth();
-  const overdue = useReservations({ state: "overdue" }, !isViewer).data?.length ?? 0;
-  const nav = isViewer ? [{ title: "Main", items: NAV[0].items.filter((i) => i.to === "/inventory") }] : NAV;
+  const { isAdmin, isViewer, isAccounts } = useAuth();
+  const overdue = useReservations({ state: "overdue" }, !isViewer && !isAccounts).data?.length ?? 0;
+  const nav = isViewer ? [{ title: "Main", items: NAV[0].items.filter((i) => i.to === "/inventory") }]
+    : isAccounts ? NAV.filter((g) => g.title === "Accounts") : NAV.filter((g) => isAdmin || g.title !== "Accounts");
   return (
     <aside className="no-print sticky top-0 flex h-screen w-[232px] shrink-0 flex-col gap-5 border-r border-slate-200 bg-white px-2.5 py-3.5">
       <Link to="/" className="flex items-center gap-2.5 rounded-md px-1.5 py-1">
@@ -40,7 +45,7 @@ function Sidebar() {
           <div className="truncate text-[12px] text-slate-500">Stock register</div>
         </div>
       </Link>
-      <BranchSwitch />
+      {!isAccounts && <BranchSwitch />}
       {nav.map((g) => (
         <nav key={g.title} className="flex flex-col gap-0.5" aria-label={g.title}>
           <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{g.title}</div>
@@ -132,7 +137,7 @@ function BranchSwitch() {
 }
 
 function UserMenu() {
-  const { me, isAdmin, isViewer, signOut } = useAuth();
+  const { me, isAdmin, isViewer, isAccounts, signOut } = useAuth();
   const navigate = useNavigate();
   const pending = useMovementStore((s) => s.drafts.IN.lines.length + s.drafts.OUT.lines.length);
   const [ask, setAsk] = React.useState(false);
@@ -145,7 +150,7 @@ function UserMenu() {
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-slate-200 text-[12px] font-semibold text-slate-700">{initials}</span>
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block truncate text-[13px] font-medium">{me.name || me.username}</span>
-              <span className="block truncate text-[12px] text-slate-500">{isAdmin ? "Admin" : isViewer ? "View only" : `Staff · ${me.branch}`}</span>
+              <span className="block truncate text-[12px] text-slate-500">{isAdmin ? "Admin" : isViewer ? "View only" : isAccounts ? "Accounts" : `Staff · ${me.branch}`}</span>
             </span>
             <ChevronsUpDown className="size-3.5 text-slate-400" />
           </button>
@@ -184,23 +189,26 @@ function ServerBanner() {
 }
 
 export function AppShell() {
-  const { isViewer } = useAuth();
+  const { isAdmin, isViewer, isAccounts } = useAuth();
   const { pathname } = useLocation();
-  // A view-only login has the product list and product pages; the server refuses the rest.
-  const allowed = !isViewer || pathname === "/inventory" || pathname.startsWith("/inventory/");
+  // A view-only login has the product list and product pages, an accounts login the GST
+  // comparison and its own password; the server refuses the rest.
+  const gst = pathname === "/gst" || pathname.startsWith("/gst/");
+  const allowed = isViewer ? pathname === "/inventory" || pathname.startsWith("/inventory/")
+    : isAccounts ? gst || pathname === "/settings/account" : isAdmin || !gst;
   return (
     <div className="flex min-h-screen">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <ServerBanner />
-        {allowed ? <Outlet /> : <Navigate to="/inventory" replace />}
+        {allowed ? <Outlet /> : <Navigate to={isViewer ? "/inventory" : isAccounts ? "/gst" : "/"} replace />}
       </div>
     </div>
   );
 }
 
 /** Top bar of each page: breadcrumb on the left, actions on the right. */
-export function PageHeader({ crumbs, actions }: { crumbs: { label: React.ReactNode; to?: string }[]; actions?: React.ReactNode }) {
+export function PageHeader({ crumbs, actions, noBranch }: { crumbs: { label: React.ReactNode; to?: string }[]; actions?: React.ReactNode; /** The page isn't about one branch's stock. */ noBranch?: boolean }) {
   return (
     <header className="no-print sticky top-0 z-20 flex h-13 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-6 backdrop-blur">
       <div className="flex min-w-0 items-center gap-1.5 text-[14px]">
@@ -219,7 +227,7 @@ export function PageHeader({ crumbs, actions }: { crumbs: { label: React.ReactNo
         })}
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <BranchChip />
+        {!noBranch && <BranchChip />}
         {actions}
       </div>
     </header>

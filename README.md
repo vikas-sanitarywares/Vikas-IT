@@ -41,6 +41,7 @@ The left menu has three groups.
 - **Reservations**: the Stock Reservation Report. Change, extend or cancel a reservation, and print or export the list. Inventory shows stock as total/reserved.
 - **Stock count**: count one rack at a time; the balance becomes what was counted. Drafts are kept, and **Stock count history** shows every count.
 - **Movement History**: every movement across all products, with stock reserved and released, filtered by date, direction or text. Print and Excel. Only an admin can delete entries.
+- **GST comparison** (admin and Accounts): choose the GSTR-2B Excel file from the GST website and your own GST Input Listing for all branches. Bills are matched by supplier GSTIN, invoice number and date, and differences up to ₹3 are accepted. The result lists bills whose amounts differ, bills missing on either side, and bills that look mistyped. The B2B and Cr Nt tabs are always compared; tick **B2B A** to include amended bills. Each list has its own **Print / PDF** and **Excel** buttons, and there are buttons for all lists. **Save to history** keeps the result; open it again under **GST history** (only an admin can delete one). The Excel files themselves are never kept.
 - **Settings**: opening stock, product import, opening stock import, historical ledger import, and barcode mapping. Anything that replaces existing data asks first and says what will change.
 
 ## First-time setup
@@ -59,6 +60,7 @@ A barcode that isn't a product code (e.g. one printed on the box) asks once whic
   - **Admin** can do everything.
   - **Staff** work in one branch only. There they can use Stock In / Stock Out, look up products, view ledgers and history, and link new barcodes. They can't import Excel files, change opening stock, delete entries, move a barcode to another product, or manage users.
   - **View only** is a login several people can share. It sees products and stock, and nothing else.
+  - **Accounts** can only use the GST comparison, and has no access to stock.
 - **Sessions:**
   - Each browser that signs in gets its own session.
   - A session ends after **12 hours without use** and always after **7 days**. It also ends on **Sign out**, when an admin signs it out, or when that user's password is reset or their account is switched off.

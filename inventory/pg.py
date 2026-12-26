@@ -78,6 +78,10 @@ CREATE TABLE IF NOT EXISTS view_only (
     user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS accounts_only (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS branches (
     id         BIGSERIAL PRIMARY KEY,
     name       TEXT NOT NULL,
@@ -175,11 +179,25 @@ CREATE TABLE IF NOT EXISTS reservation_log (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_reservation_log_seq ON reservation_log (reservation_id, seq);
 
+-- Saved GST comparisons (see gst.py). counts and result are JSON; a row is never changed.
+CREATE TABLE IF NOT EXISTS gst_comparisons (
+    id            BIGSERIAL PRIMARY KEY,
+    period        TEXT NOT NULL DEFAULT '',
+    official_name TEXT NOT NULL DEFAULT '',
+    own_name      TEXT NOT NULL DEFAULT '',
+    amended       INTEGER NOT NULL DEFAULT 0,
+    counts        TEXT NOT NULL,
+    result        TEXT NOT NULL,
+    saved_by      TEXT NOT NULL DEFAULT '',
+    saved_at      TEXT NOT NULL
+);
+
 -- Like the other tables on Supabase: closed to its public API. The app connects
 -- as the owner, which this does not limit.
 DO $$ DECLARE t regclass; BEGIN
     FOR t IN SELECT oid FROM pg_class WHERE NOT relrowsecurity AND oid IN
         ('stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass, 'view_only'::regclass,
+         'accounts_only'::regclass, 'gst_comparisons'::regclass,
          'reservations'::regclass, 'reservation_moves'::regclass, 'reservation_log'::regclass) LOOP
         EXECUTE 'ALTER TABLE ' || t || ' ENABLE ROW LEVEL SECURITY';
     END LOOP;
@@ -189,7 +207,7 @@ END $$;
 # Tables with an id column, so an INSERT can report the new row's id.
 ID_TABLES = {"products", "movements", "users", "sessions", "branches",
              "stock_takings", "stock_counts", "stock_count_items",
-             "reservations", "reservation_moves", "reservation_log"}
+             "reservations", "reservation_moves", "reservation_log", "gst_comparisons"}
 _INSERT = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.IGNORECASE)
 
 

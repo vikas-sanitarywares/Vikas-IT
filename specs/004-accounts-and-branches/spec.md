@@ -57,7 +57,7 @@ One login shared by many people that can only look at products and stock.
 
 ### Key Entities
 
-- **Role**: admin, staff (one branch) or view only.
+- **Role**: admin, staff (one branch), view only, or accounts (see 005).
 - **Branch**: name, and whether it is the default.
 
 ## Success Criteria

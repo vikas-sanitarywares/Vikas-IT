@@ -13,6 +13,8 @@ interface AuthValue {
   isAdmin: boolean;
   /** View-only login: products and stock, nothing else. */
   isViewer: boolean;
+  /** Accounts: only the GST comparison. */
+  isAccounts: boolean;
   /** The branch every screen shows and records. Staff: their own, always.
    *  Admin: the one picked in the sidebar, or "" for all branches (view only). */
   branch: string;
@@ -84,10 +86,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       me,
       isAdmin: me.role === "admin",
       isViewer: me.role === "viewer",
+      isAccounts: me.role === "accounts",
       branch,
       branches,
       switchBranch: (b: string) => {
-        if (me.role === "staff" || (me.role === "viewer" && me.branch)) return;
+        if (me.role === "staff" || me.role === "accounts" || (me.role === "viewer" && me.branch)) return;
         setChosen(b);
         // Every number on screen belongs to a branch: load them all again.
         qc.resetQueries({ predicate: (q) => q.queryKey[0] !== "auth" });

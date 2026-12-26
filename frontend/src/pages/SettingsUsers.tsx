@@ -100,7 +100,7 @@ export function MyAccount() {
   return (
     <>
       <Card>
-        <CardHeader title="Change password" description={`Signed in as ${me.username} (${me.role === "admin" ? "admin" : "staff"}). Changing it signs out your other devices.`} />
+        <CardHeader title="Change password" description={`Signed in as ${me.username} (${me.role}). Changing it signs out your other devices.`} />
         <form onSubmit={change} className="flex flex-wrap items-end gap-3 p-4">
           <Field label="Current password" className="w-[220px]">
             <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required />
@@ -156,7 +156,7 @@ export function Users() {
       <Card className="overflow-hidden">
         <CardHeader
           title="Users"
-          description="Admins can do everything, in every branch. Staff work in one branch only: they see and record that branch's stock, and can't import, change opening stock, delete entries or manage users."
+          description="Admins can do everything, in every branch. Staff work in one branch only: they see and record that branch's stock, and can't import, change opening stock, delete entries or manage users. Accounts can only compare the GST files."
           actions={<Button size="sm" onClick={() => setAdding(true)}><Plus />Add user</Button>}
         />
         {users.isPending ? <Loading /> : users.isError ? <ErrorState error={users.error} onRetry={() => users.refetch()} /> : users.data.length === 0 ? (
@@ -171,8 +171,8 @@ export function Users() {
                 <TR key={u.id} className={u.active ? "" : "text-slate-400"}>
                   <TD className="font-medium">{u.name}{u.id === me.id && <Badge className="ml-2">You</Badge>}</TD>
                   <TD className="font-mono text-[12px]">{u.username}</TD>
-                  <TD>{u.role === "admin" ? <Badge tone="blue">Admin</Badge> : u.role === "viewer" ? <Badge tone="amber">View only</Badge> : <Badge>Staff</Badge>}</TD>
-                  <TD className={u.role !== "staff" && !u.branch ? "text-slate-500" : "font-medium"}>{u.role !== "staff" && !u.branch ? "All branches" : u.branch || "Not set"}</TD>
+                  <TD>{u.role === "admin" ? <Badge tone="blue">Admin</Badge> : u.role === "viewer" ? <Badge tone="amber">View only</Badge> : u.role === "accounts" ? <Badge tone="in">Accounts</Badge> : <Badge>Staff</Badge>}</TD>
+                  <TD className={u.role !== "staff" && !u.branch ? "text-slate-500" : "font-medium"}>{u.role === "accounts" ? "No stock access" : u.role !== "staff" && !u.branch ? "All branches" : u.branch || "Not set"}</TD>
                   <TD>{u.active ? (u.sessions > 0 ? <Badge tone="in">Signed in{u.sessions > 1 ? ` ×${u.sessions}` : ""}</Badge> : <span className="text-slate-500">Signed out</span>) : <Badge tone="amber">Switched off</Badge>}</TD>
                   <TD className="tabular text-slate-600">{when(u.last_seen)}</TD>
                   <TD align="right"><Button variant="ghost" size="sm" onClick={() => setEditing(u)}>Edit</Button></TD>
@@ -197,15 +197,17 @@ export function Users() {
   );
 }
 
-const ROLE_OPTIONS = [{ value: "staff", label: "Staff" }, { value: "viewer", label: "View only" }, { value: "admin", label: "Admin" }];
+const ROLE_OPTIONS = [{ value: "staff", label: "Staff" }, { value: "viewer", label: "View only" }, { value: "accounts", label: "Accounts" }, { value: "admin", label: "Admin" }];
 
 /** Staff work in one branch; admins in all of them; view only sees all, or one. */
 function BranchField({ role, value, onChange, disabled }: { role: Role; value: string; onChange: (b: string) => void; disabled?: boolean }) {
   const { branches } = useAuth();
   return (
-    <Field label="Branch" hint={role === "staff" ? "They only see and record this branch's stock." : role === "viewer" ? "Can only look at products and stock. Safe to share; only an admin can change its password." : undefined}>
+    <Field label="Branch" hint={role === "staff" ? "They only see and record this branch's stock." : role === "viewer" ? "Can only look at products and stock. Safe to share; only an admin can change its password." : role === "accounts" ? "Can only compare the GST files." : undefined}>
       {role === "admin" ? (
         <div className="flex h-8.5 items-center text-[13px] text-slate-500">All branches (admins choose)</div>
+      ) : role === "accounts" ? (
+        <div className="flex h-8.5 items-center text-[13px] text-slate-500">No stock access</div>
       ) : (
         <Select ariaLabel="Branch" value={value} onValueChange={onChange}
           options={[...(role === "viewer" ? [{ value: "", label: "All branches" }] : value ? [] : [{ value: "", label: "Choose a branch…" }]), ...branches.map((b) => ({ value: b, label: b }))]} className={disabled ? "pointer-events-none opacity-50" : ""} />
@@ -228,7 +230,7 @@ function AddUserDialog({ open, onOpenChange, onSaved }: { open: boolean; onOpenC
     setBusy(true);
     setError("");
     try {
-      await api.addUser({ name, username: username.trim(), password, role, branch: role === "admin" ? "" : branch });
+      await api.addUser({ name, username: username.trim(), password, role, branch: role === "admin" || role === "accounts" ? "" : branch });
       toast.success(`Added ${username.trim()}`);
       onOpenChange(false);
       onSaved();
@@ -284,7 +286,7 @@ function EditUserDialog({ user, isSelf, onClose, onSaved }: { user: UserRow | nu
       await api.updateUser(user.id, {
         name,
         role: role !== user.role ? role : undefined,
-        branch: role !== "admin" && branch !== user.branch ? branch : undefined,
+        branch: role !== "admin" && role !== "accounts" && branch !== user.branch ? branch : undefined,
         active: active !== user.active ? active : undefined,
         password: password || undefined,
       });
@@ -311,7 +313,8 @@ function EditUserDialog({ user, isSelf, onClose, onSaved }: { user: UserRow | nu
       setBusy(false);
     }
   };
-  const moved = role === user.role ? role !== "admin" && branch !== user.branch : role === "viewer" || user.role === "viewer";
+  const moved = role === user.role ? role !== "admin" && role !== "accounts" && branch !== user.branch
+    : [role, user.role].some((r) => r === "viewer" || r === "accounts");
   const signsOut = (!active && user.active) || !!password || moved;
   if (askRemove)
     return (

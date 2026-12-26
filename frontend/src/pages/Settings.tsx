@@ -1,13 +1,14 @@
 import * as React from "react";
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Barcode, FileSpreadsheet, FileUp, History, KeyRound, MapPin, PackagePlus, Trash2, Upload, Users as UsersIcon, Warehouse } from "lucide-react";
+import { Barcode, FileUp, History, KeyRound, MapPin, PackagePlus, Trash2, Users as UsersIcon, Warehouse } from "lucide-react";
 import { toast } from "sonner";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthGate";
 import { MyAccount, Users } from "./SettingsUsers";
 import { Branches } from "./SettingsBranches";
 import { ChooseBranch } from "@/components/ChooseBranch";
+import { FilePick } from "@/components/FilePick";
 import { Button } from "@/components/ui/button";
 import { Badge, Callout, Card, CardHeader, Checkbox, Code, EmptyState, ErrorState, Field, Input, Loading } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/overlays";
@@ -31,14 +32,14 @@ const SECTIONS = [
 
 export default function SettingsPage() {
   const { section } = useParams();
-  const { isAdmin, branch } = useAuth();
+  const { isAdmin, isAccounts, branch } = useAuth();
   const allowed = SECTIONS.filter((x) => isAdmin || !x.admin);
   const s = allowed.find((x) => x.id === section);
   if (!s) return <Navigate to={`/settings/${allowed[0].id}`} replace />;
   const El = s.el;
   return (
     <>
-      <PageHeader crumbs={[{ label: "Settings", to: "/settings" }, { label: s.label }]} />
+      <PageHeader crumbs={[{ label: "Settings", to: "/settings" }, { label: s.label }]} noBranch={isAccounts} />
       <PageBody className="flex-row items-start gap-6">
         <nav className="sticky top-[72px] flex w-[220px] shrink-0 flex-col gap-0.5" aria-label="Settings">
           {allowed.map((x) => (
@@ -71,27 +72,6 @@ export default function SettingsPage() {
   );
 }
 
-// ---------------------------------------------------------------- shared
-function FilePick({ file, onFile, hint }: { file: File | null; onFile: (f: File | null) => void; hint: string }) {
-  const ref = React.useRef<HTMLInputElement>(null);
-  const [drag, setDrag] = React.useState(false);
-  return (
-    <div
-      onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-      onDragLeave={() => setDrag(false)}
-      onDrop={(e) => { e.preventDefault(); setDrag(false); onFile(e.dataTransfer.files[0] ?? null); }}
-      className={cn("flex items-center gap-3 rounded-lg border border-dashed px-4 py-4", drag ? "border-blue-500 bg-blue-50" : "border-slate-300 bg-slate-50/60")}
-    >
-      <FileSpreadsheet className="size-6 shrink-0 text-slate-400" />
-      <div className="min-w-0 flex-1 text-[13px]">
-        {file ? <span className="font-medium">{file.name}</span> : <span className="text-slate-600">Drop an Excel file here, or choose one</span>}
-        <div className="text-[12px] text-slate-500">{hint}</div>
-      </div>
-      <Button variant="outline" size="sm" onClick={() => ref.current?.click()}><Upload />{file ? "Change file" : "Choose file"}</Button>
-      <input ref={ref} type="file" accept=".xlsx,.xlsm" className="hidden" onChange={(e) => { onFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
-    </div>
-  );
-}
 
 type Outcome = { tone: "success" | "error" | "warn"; title: string; body?: React.ReactNode } | null;
 

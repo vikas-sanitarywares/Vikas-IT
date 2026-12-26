@@ -12,7 +12,7 @@ import openpyxl
 from flask import Flask, g, jsonify, request, send_file, send_from_directory
 from openpyxl.styles import Alignment, Font
 
-from . import auth, counts, db, importers, reservations
+from . import auth, counts, db, gst, importers, reservations
 
 # Dates and times are the shop's (India), also on servers that run in UTC such as Vercel.
 if hasattr(time, "tzset"):
@@ -23,7 +23,7 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 9
+API_VERSION = 11
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
@@ -122,7 +122,7 @@ def create_app(db_path=None):
         return jsonify(shop=SHOP_NAME, place=SHOP_PLACE, branch=branch() or "",
                        branches=db.BRANCHES,
                        today=dt.date.today().isoformat(),
-                       products=db.count_products(conn()), reasons=db.REASONS,
+                       products=0 if g.user["role"] == "accounts" else db.count_products(conn()), reasons=db.REASONS,
                        api_version=API_VERSION)
 
     @app.get("/api/summary")
@@ -701,6 +701,62 @@ def create_app(db_path=None):
     def imp_opening():
         date = request.form.get("date") or dt.date.today().isoformat()
         return jsonify(importers.import_opening(conn(), upload(), date, need_branch()))
+
+    # ---------------------------------------------------- GST comparison
+    def gst_run():
+        """Compare the two uploaded files: (result, their names, whether amended bills are included)."""
+        files = []
+        for field, label in (("official", "the official GST listing"), ("own", "your GST Input Listing")):
+            f = request.files.get(field)
+            if f is None or not f.filename:
+                raise ValueError(f"Choose {label}")
+            files.append(f)
+        amended = request.form.get("amended") == "1"
+        return gst.run(*(f.read() for f in files), amended), [f.filename for f in files], amended
+
+    def gst_excel(result, a):
+        """The whole result, or one list (group) with only the rows matching q."""
+        group = a.get("group") or None
+        if group and group not in gst.GROUPS:
+            raise ValueError("There is no such list")
+        buf = io.BytesIO()
+        gst.workbook(result, SHOP_NAME, group, a.get("q", "") if group else "").save(buf)
+        buf.seek(0)
+        return send_file(buf, as_attachment=True, download_name=f"GST comparison{' - ' + gst.TITLES[group] if group else ''}.xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+    @app.post("/api/gst/compare")
+    def gst_compare():
+        """Official GST listing against the shop's own. Nothing is saved: the
+        Excel download sends the same two files again with excel=1."""
+        result = gst_run()[0]
+        return gst_excel(result, request.form) if request.form.get("excel") == "1" else jsonify(result)
+
+    @app.post("/api/gst/history")
+    def gst_save():
+        """Compare the two files again and keep the result (the files are not kept)."""
+        result, names, amended = gst_run()
+        return jsonify(gst.save(conn(), result, *names, amended, g.user["name"] or g.user["username"])), 201
+
+    @app.get("/api/gst/history")
+    def gst_history():
+        return jsonify(gst.history(conn()))
+
+    GST_GONE = "This comparison is no longer in the history. An admin may have removed it."
+
+    @app.get("/api/gst/history/<int:cid>")
+    def gst_saved(cid):
+        r = gst.load(conn(), cid)
+        return jsonify(r) if r else (jsonify(error=GST_GONE), 404)
+
+    @app.get("/api/gst/history/<int:cid>/excel")
+    def gst_saved_excel(cid):
+        r = gst.load(conn(), cid)
+        return gst_excel(r["result"], request.args) if r else (jsonify(error=GST_GONE), 404)
+
+    @app.delete("/api/gst/history/<int:cid>")
+    def gst_remove(cid):   # admins only: not in auth.ACCOUNTS_MAY
+        return jsonify(ok=True) if gst.remove(conn(), cid) else (jsonify(error=GST_GONE), 404)
 
     return app
 

@@ -2,7 +2,7 @@
 import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 9;
+export const EXPECTED_API_VERSION = 11;
 
 export type Direction = "IN" | "OUT";
 /** RESERVED / RELEASED appear in Movement History only: they move no stock. */
@@ -129,8 +129,36 @@ export interface BarcodeLink {
   description: string;
 }
 
-/** viewer = view only: a login that can only look at products and stock. */
-export type Role = "admin" | "staff" | "viewer";
+/** viewer = view only: a login that can only look at products and stock.
+ *  accounts = can only compare the GST files. */
+export type Role = "admin" | "staff" | "viewer" | "accounts";
+
+export type GstAmounts = Record<"taxable" | "igst" | "cgst" | "sgst", number>;
+export interface GstEntry extends GstAmounts {
+  gstin: string; name: string; number: string; date: string;
+  /** Only on the shop's own entries. */
+  vouchers?: string[]; branches?: string[];
+}
+export type GstGroup = "differ" | "missing" | "check" | "extra" | "reverse" | "matched";
+/** One transaction. Credit notes and returns are negative; diff = ours minus the GST website. */
+export interface GstRow {
+  kind: "invoice" | "credit" | "debit" | "amended" | "amended-credit" | "amended-debit";
+  reverse: boolean; reason: string; official: GstEntry | null; own: GstEntry | null; diff: GstAmounts | null;
+}
+export interface GstResult {
+  /** Month of most bills, YYYY-MM. */
+  period: string;
+  official: { count: number; tabs: { name: string; count: number; used: boolean; kind: "invoices" | "notes" | "amended" }[] };
+  own: { count: number; sheets: string[] };
+  groups: Record<GstGroup, GstRow[]>;
+  skipped: { file: "official" | "own"; sheet: string; row: number; why: string }[];
+}
+
+/** One entry of the GST history. */
+export interface GstSaved {
+  id: number; period: string; official_name: string; own_name: string; amended: boolean;
+  counts: Record<GstGroup, number>; saved_by: string; saved_at: string;
+}
 
 export interface Me {
   id: number;
@@ -274,6 +302,25 @@ const qs = (params: Record<string, string | number | undefined | null>) => {
   return p.toString();
 };
 
+export interface GstFiles { official: File; own: File; amended: boolean }
+/** One list, with only the rows matching the search. Left out = all lists. */
+export interface GstOnly { group: GstGroup; q: string }
+const gstForm = ({ official, own, amended }: GstFiles) => {
+  const f = new FormData();
+  f.set("official", official);
+  f.set("own", own);
+  if (amended) f.set("amended", "1");
+  return f;
+};
+
+async function gstBlob(url: string, init?: RequestInit) {
+  const res = await fetch(url, init);
+  if (res.ok) return res.blob();
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.signed_out) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+  throw new ApiError(String(data.error || `Something went wrong (${res.status})`), res.status, data);
+}
+
 export const api = {
   config: () => request<Config>("/api/config"),
   summary: () => request<Summary>("/api/summary?limit=10"),
@@ -345,6 +392,20 @@ export const api = {
     request<{ ok: true }>(`/api/barcodes/${encodeURIComponent(barcode)}`, { method: "DELETE" }),
   parties: (q: string, kind = "") => request<string[]>(`/api/parties?${qs({ q, kind })}`),
   upload: <T,>(path: string, form: FormData) => request<T>(path, { method: "POST", body: form }),
+
+  compareGst: (f: GstFiles) => request<GstResult>("/api/gst/compare", { method: "POST", body: gstForm(f) }),
+  /** The files are not kept on the server, so the Excel is made from them again. */
+  gstExcel: (f: GstFiles, only?: GstOnly) => {
+    const form = gstForm(f);
+    form.set("excel", "1");
+    if (only) { form.set("group", only.group); form.set("q", only.q); }
+    return gstBlob("/api/gst/compare", { method: "POST", body: form });
+  },
+  saveGst: (f: GstFiles) => request<GstSaved>("/api/gst/history", { method: "POST", body: gstForm(f) }),
+  gstHistory: () => request<GstSaved[]>("/api/gst/history"),
+  gstSaved: (id: number) => request<GstSaved & { result: GstResult }>(`/api/gst/history/${id}`),
+  gstSavedExcel: (id: number, only?: GstOnly) => gstBlob(`/api/gst/history/${id}/excel?${only ? qs({ ...only }) : ""}`),
+  deleteGst: (id: number) => request<{ ok: true }>(`/api/gst/history/${id}`, { method: "DELETE" }),
 
   // sign-in and sessions
   authStatus: () => request<AuthStatus>("/api/auth/status"),

@@ -150,6 +150,19 @@ CREATE TABLE IF NOT EXISTS reservation_log (
     created_at     TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_reservation_log_seq ON reservation_log (reservation_id, seq);
+
+-- Saved GST comparisons (see gst.py). counts and result are JSON; a row is never changed.
+CREATE TABLE IF NOT EXISTS gst_comparisons (
+    id            INTEGER PRIMARY KEY,
+    period        TEXT NOT NULL DEFAULT '',
+    official_name TEXT NOT NULL DEFAULT '',
+    own_name      TEXT NOT NULL DEFAULT '',
+    amended       INTEGER NOT NULL DEFAULT 0,
+    counts        TEXT NOT NULL,
+    result        TEXT NOT NULL,
+    saved_by      TEXT NOT NULL DEFAULT '',
+    saved_at      TEXT NOT NULL
+);
 """
 
 # Same-day order: opening, then receipts, then issues, so a day that both
