@@ -95,7 +95,7 @@ ADMIN_ONLY = [
     ("GET", "/api/branches"), ("POST", "/api/branches"), ("PATCH", "/api/branches/"),
     ("DELETE", "/api/branches/"), ("POST", "/api/movements/delete"), ("POST", "/api/products/delete"),
     ("DELETE", "/api/stock-counts/"), ("POST", "/api/gst/"), ("GET", "/api/gst/"),
-    ("DELETE", "/api/gst/"), ("POST", "/api/brands"),
+    ("DELETE", "/api/gst/"), ("POST", "/api/brands"), ("DELETE", "/api/brands/"), ("GET", "/api/brand-list"),
 ]
 # A view-only account may use nothing but these (method, whole path).
 VIEWER_MAY = [

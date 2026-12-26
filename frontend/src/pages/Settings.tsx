@@ -2,12 +2,13 @@ import * as React from "react";
 import { ScanInput } from "@/components/ScanInput";
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Barcode, FileUp, History, KeyRound, MapPin, PackagePlus, Trash2, Users as UsersIcon, Warehouse } from "lucide-react";
+import { Barcode, FileUp, History, KeyRound, MapPin, PackagePlus, Tag, Trash2, Users as UsersIcon, Warehouse } from "lucide-react";
 import { done, failed } from "@/lib/notify";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthGate";
 import { MyAccount, Users } from "./SettingsUsers";
 import { Branches } from "./SettingsBranches";
+import { Brands } from "./SettingsBrands";
 import { ChooseBranch } from "@/components/ChooseBranch";
 import { FilePick } from "@/components/FilePick";
 import { ImportList } from "@/components/ImportList";
@@ -30,6 +31,7 @@ const SECTIONS = [
   { id: "barcodes", label: "Barcode mapping", icon: Barcode, el: BarcodeMapping, admin: true },
   { id: "users", label: "Users", icon: UsersIcon, el: Users, admin: true },
   { id: "branches", label: "Branches", icon: MapPin, el: Branches, admin: true },
+  { id: "brands", label: "Brands", icon: Tag, el: Brands, admin: true },
   { id: "account", label: "My account", icon: KeyRound, el: MyAccount, admin: false },
 ];
 
@@ -210,7 +212,7 @@ function OpeningImport() {
         <Callout tone="warn" title="Replaces existing opening stock">
           For every product in the file, its current opening stock is replaced by the quantity in the file. Products not in the file are not touched. Stock in and stock out entries are not changed.
         </Callout>
-        <FilePick file={file} onFile={(f) => { setFile(f); setOutcome(null); }} hint="Codes not found in the product list are skipped and listed afterwards." />
+        <FilePick file={file} xlsb onFile={(f) => { setFile(f); setOutcome(null); }} hint="Codes not found in the product list are skipped and listed afterwards." />
         <div className="flex items-end gap-3">
           <Field label="As of date" className="w-[160px]">
             <Input type="date" value={d} max={today} onChange={(e) => setDate(e.target.value)} />
@@ -257,7 +259,7 @@ function LedgerImport() {
     <Card>
       <CardHeader title="Historical ledger import" description="Load one product's past movements from a Stock Ledger Excel report (as exported by your old system)." />
       <div className="flex flex-col gap-4 p-4">
-        <FilePick file={file} onFile={(f) => { setFile(f); setOutcome(null); setExisting(null); }} hint="The product is read from the “Product: … [CODE]” line at the top. Balance b/f becomes the opening stock." />
+        <FilePick file={file} xlsb onFile={(f) => { setFile(f); setOutcome(null); setExisting(null); }} hint="The product is read from the “Product: … [CODE]” line at the top. Balance b/f becomes the opening stock." />
         <div><Button disabled={!file || busy} onClick={() => run(false)}>{busy ? "Importing…" : "Import ledger"}</Button></div>
         {outcome && <Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout>}
       </div>
@@ -392,7 +394,7 @@ function BarcodeImport({ onSaved }: { onSaved: () => Promise<unknown> }) {
     <Card>
       <CardHeader title="Import barcode links from Excel" description="Link many barcodes at once from a file with Barcode and Product code columns. You check the list before anything is saved." />
       <div className="flex flex-col gap-4 p-4">
-        <FilePick file={file} onFile={(f) => { setFile(f); setCheck(null); setOutcome(null); }} hint="Product codes and pack barcodes (2P…) scan without a link; list only the exceptions." />
+        <FilePick file={file} xlsb onFile={(f) => { setFile(f); setCheck(null); setOutcome(null); }} hint="Product codes and pack barcodes (2P…) scan without a link; list only the exceptions." />
         {!check && <div><Button disabled={!file || busy} onClick={() => send(false)}>{busy ? "Checking…" : "Check file"}</Button></div>}
         {check && (
           <>

@@ -1,7 +1,8 @@
 """Read the Excel reports the shop already has.
 
 * Stock Master  (SNo | Short | Description | Brand)  -> products
-* Brand list    (Id | Code number | Make | Description | ...), .csv or .xlsx -> products
+* Brand list    (Id | Code number | Make | Description | ...), and any price list with a
+  code and a description column (.xlsx, .xlsb or .csv) -> products
 * Stock Ledger  (one product, SNo | Date | Voucher No | Branch | Party | SKU |
   Receipts Quantity | Issues Quantity | Balance)      -> that product's movements
 * Opening stock (Code | Qty, header row anywhere)      -> opening figures
@@ -11,12 +12,14 @@ import datetime as dt
 import io
 import itertools
 import re
+import struct
+import xml.etree.ElementTree as ET
 import zipfile
 
 import openpyxl
 from openpyxl.utils.exceptions import InvalidFileException
 
-from . import db
+from . import db, xlsb
 
 
 def _norm(v):
@@ -26,8 +29,6 @@ def _norm(v):
 def _find_header(rows, wanted, max_rows=20):
     """Find the header row: the first row containing all `wanted` names.
     Returns (row_number, {name: column_index})."""
-    if hasattr(rows, "iter_rows"):   # a worksheet
-        rows = rows.iter_rows(min_row=1, max_row=max_rows, values_only=True)
     for r_idx, row in enumerate(itertools.islice(rows, max_rows), start=1):
         cols = {_norm(v): i for i, v in enumerate(row) if v is not None}
         found = {}
@@ -47,6 +48,8 @@ def _to_date(v):
         return v.date().isoformat()
     if isinstance(v, dt.date):
         return v.isoformat()
+    if isinstance(v, (int, float)) and 20000 < v < 80000:   # a date in an .xlsb file: days since 1900
+        return (dt.date(1899, 12, 30) + dt.timedelta(days=int(v))).isoformat()
     s = str(v or "").strip()
     for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%d.%m.%Y"):
         try:
@@ -62,43 +65,122 @@ def _to_int(v):
     return int(round(float(v)))
 
 
-def _table(data):
-    """The rows of an uploaded .xlsx or .csv file, as tuples."""
+def _sheets(data):
+    """The visible sheets of an uploaded workbook, the one it was saved on first:
+    [(name, a function that reads its rows)]. A CSV file is one sheet without a name."""
     if data[:2] == b"PK":
         try:
-            ws = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True).active
-            return list(ws.iter_rows(values_only=True))
-        except (zipfile.BadZipFile, InvalidFileException, KeyError):
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                binary = "xl/workbook.bin" in z.namelist()
+            if binary:
+                found = [(name, lambda rows=rows: rows) for name, hidden, rows in xlsb.sheets(io.BytesIO(data)) if not hidden]
+            else:
+                wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True, keep_links=False)
+                found = [(ws.title, lambda ws=ws: _rows(ws)) for ws in
+                         sorted(wb.worksheets, key=lambda ws: ws is not wb.active) if ws.sheet_state == "visible"]
+        except (zipfile.BadZipFile, InvalidFileException, KeyError, IndexError, struct.error, ET.ParseError):
             raise ValueError("This Excel file can't be opened. Save it again as .xlsx and try once more.") from None
+        if not found:
+            raise ValueError("This Excel file has no sheet with data")
+        return found
     if b"\0" in data[:2000]:
-        raise ValueError("Use an Excel file (.xlsx) or a CSV file (.csv)")
+        raise ValueError("Use an Excel file (.xlsx or .xlsb) or a CSV file (.csv)")
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = data.decode("cp1252", errors="replace")   # saved as plain CSV by Excel on Windows
     first = text.split("\n", 1)[0]
     try:
-        return [tuple(r) for r in csv.reader(io.StringIO(text, newline=""), delimiter=max(",;\t", key=first.count))]
+        rows = _even(csv.reader(io.StringIO(text, newline=""), delimiter=max(",;\t", key=first.count)))
     except csv.Error:
         raise ValueError("This CSV file can't be read. Open it in Excel, save it as .xlsx and try again.") from None
+    return [("", lambda: rows)]
+
+
+def _rows(ws):
+    ws.reset_dimensions()   # some programs write a wrong sheet size, which would hide rows
+    return _even(ws.iter_rows(values_only=True))
+
+
+def _even(rows):
+    """Every row as long as the longest one."""
+    rows = [tuple(r) for r in rows]
+    width = max(map(len, rows), default=0)
+    return [r + (None,) * (width - len(r)) for r in rows]
+
+
+def _read(data, wanted, likely=None):
+    """The first sheet with the `wanted` columns: (sheet name, rows, header row number,
+    {name: column index}, names of the other sheets)."""
+    sheets, loaded = _sheets(data), {}
+
+    def load(i):   # a sheet is read only when it is needed
+        if i not in loaded:
+            loaded[i] = sheets[i][1]()
+        return loaded[i]
+
+    for find in (lambda rows: _find_header(rows, wanted), likely):
+        for i in range(len(sheets)) if find else ():
+            try:
+                hdr, cols = find(load(i))
+            except ValueError:
+                continue
+            return sheets[i][0], load(i), hdr, cols, [s[0] for s in sheets if s is not sheets[i]]
+    try:
+        return _find_header(load(0), wanted)
+    except ValueError as e:
+        row = max(load(0)[:20], key=lambda r: sum(isinstance(v, str) and bool(v.strip()) for v in r), default=())
+        seen = [" ".join(str(v).split())[:30] for v in row if v is not None and str(v).strip()][:12]
+        raise ValueError(f"{e}. " + (f"This file has: {', '.join(seen)}." if seen else "The first sheet is empty.")) from None
+
+
+PRODUCT_COLUMNS = {
+    "code": ["short", "codenumber", "code", "productcode", "productid", "itemcode", "materialcode", "materialnumber",
+             "materialno", "articlecode", "articleno", "sku", "skucode", "modelno", "partno", "catno", "itemno"],
+    "description": ["description", "fulldescription", "productdescription", "itemdescription", "materialdesc",
+                    "materialdescription", "productname", "itemname", "name", "particulars"],
+}
+# For a heading not in the list above: words it must have, and words that mean something else.
+LIKELY = {
+    "code": (r"code|sku|article|(model|item|part|cat|material|product)(no|num)",
+             r"hsn|sac|colou?r|bar|range|gro?u?p|grp|pin|gst|tax|state|brand|make|vendor|supplier|party|categ|plant|desc|name"),
+    "description": (r"desc|particular|name",
+                    r"hsn|colou?r|range|gro?u?p|grp|gst|tax|state|brand|make|vendor|supplier|party|categ|plant|code|user|file"),
+}
+
+
+def _likely_product_header(rows):
+    for n, row in enumerate(rows[:20], start=1):
+        heads = [_norm(v) for v in row]
+        cols = {k: next((i for i, h in enumerate(heads) if len(h) <= 30 and re.search(yes, h) and not re.search(no, h)), None)
+                for k, (yes, no) in LIKELY.items()}
+        if None not in cols.values():
+            return n, cols
+    raise ValueError
+
+
+def _same_brand(own, known):
+    """A file's brand as it is in the shop's list: "JAQUAR FAUCET" is Jaquar."""
+    words = own.lower().split()
+    found = [b for b in known if words[:len(b.split())] == b.lower().split()]
+    return max(found, key=len, default=own)
 
 
 def import_master(conn, fileobj, brand, apply=False):
-    """A brand's product list, from the Stock Master Excel (Short, Description,
-    Brand) or the CSV export (Code number, Make, Description), either as .xlsx or .csv.
+    """A brand's product list, from any Excel or CSV file with a code and a description
+    column. Other columns are ignored. Rows of other brands are only counted (`others`).
 
     Rows are sorted into: new, renamed (the name changes), same, repeated (code
     already listed above in the file), clashes (the code is in use by another brand
     or as another product's barcode; never changed) and problems (left out).
     With apply=False nothing is written."""
     brand = db.brand_name(conn, brand)
-    table = _table(fileobj.read())
-    hdr, cols = _find_header(table, {
-        "code": ["short", "codenumber", "code", "productcode", "productid", "itemcode"],
-        "description": ["description", "productname", "name"],
-    })
+    sheet, table, hdr, cols, more = _read(fileobj.read(), PRODUCT_COLUMNS, _likely_product_header)
     names = {_norm(v): i for i, v in reversed(list(enumerate(table[hdr - 1])))}
-    cols["brand"] = names.get("brand", names.get("make"))
+    cols["brand"] = next((names[k] for k in ("brand", "brandname", "make") if k in names), None)
+    source = {"sheet": sheet, "more_sheets": more} | {
+        k: "" if i is None else " ".join(str(table[hdr - 1][i]).split()) for k, i in cols.items()}
+    known = {brand, *db.brands(conn)}
     rows, others, problems = [], {}, []
     for n, row in enumerate(table[hdr:], start=hdr + 1):
         get = lambda k: " ".join(_cell_text(row[cols[k]]).split()) if cols[k] is not None and cols[k] < len(row) else ""  # noqa: E731
@@ -107,15 +189,15 @@ def import_master(conn, fileobj, brand, apply=False):
         if not code:
             if desc and not desc.startswith(("Date", "User Name")):
                 problems.append(item | {"why": "No product code"})
-        elif own and own.lower() != brand.lower():
-            others.setdefault(own.lower(), own)
-            problems.append(item | {"why": f"Belongs to {own}, not {brand}"})
+        elif own and _same_brand(own, known).lower() != brand.lower():
+            name = _same_brand(own, known)
+            others[name] = others.get(name, 0) + 1
         elif re.fullmatch(r"\d+(\.\d+)?[eE]\+?\d+", code):
             problems.append(item | {"why": "Excel changed this code into a number. Type the code again in the file"})
         else:
             rows.append(item)
     if others and not rows:
-        raise ValueError(f"This file is for {', '.join(others.values())}, not {brand}. Choose the right brand or another file.")
+        raise ValueError(f"This file is for {', '.join(others)}, not {brand}. Choose the right brand or another file.")
 
     def sort_rows():
         products = {r["code"].lower(): r for r in
@@ -143,21 +225,22 @@ def import_master(conn, fileobj, brand, apply=False):
                 out["same"].append(item)
         return out
 
+    about = {"brand": brand, "read": source, "others": [{"brand": b, "count": n} for b, n in others.items()]}
     if not apply:
-        return sort_rows() | {"brand": brand, "applied": False}
+        return sort_rows() | about | {"applied": False}
     with db.tx(conn):   # saved in a few batches: fast also on an online database
         out = sort_rows()
         db.upsert_products(conn, [(r["code"], r["description"], brand) for r in out["new"] + out["renamed"]])
-    return out | {"brand": brand, "applied": True}
+    return out | about | {"applied": True}
 
 
 def import_ledger(conn, fileobj, replace=False, branch=None):
     """Entries are saved for `branch` (the branch whose ledger this is)."""
     branch = branch or db.DEFAULT_BRANCH
     bw, ba = db.where_branch(branch, "")
-    ws = openpyxl.load_workbook(fileobj, data_only=True).active
+    table = _sheets(fileobj.read())[0][1]()
     code = None
-    for row in ws.iter_rows(min_row=1, max_row=10, values_only=True):
+    for row in table[:10]:
         for v in row:
             m = re.search(r"Product:.*\[([^\]]+)\]", str(v or ""))
             if m:
@@ -167,7 +250,7 @@ def import_ledger(conn, fileobj, replace=False, branch=None):
     product = db.find_product(conn, code)
     if product is None:
         raise ValueError(f"Product {code} is not in the stock master. Import the master first.")
-    hdr, cols = _find_header(ws, {
+    hdr, cols = _find_header(table, {
         "sno": ["sno"], "date": ["date"], "voucher": ["voucherno"], "branch": ["branch"],
         "party": ["party"], "sku": ["sku"], "receipts": ["receiptsquantity", "receipts"],
         "issues": ["issuesquantity", "issues"],
@@ -179,7 +262,7 @@ def import_ledger(conn, fileobj, replace=False, branch=None):
     count = 0
     with db.tx(conn):
         conn.execute(f"DELETE FROM movements WHERE product_id = ?{bw}", [product["id"]] + ba)
-        for row in ws.iter_rows(min_row=hdr + 1, values_only=True):
+        for row in table[hdr:]:
             if not isinstance(row[cols["sno"]], (int, float)):
                 continue  # totals / footer rows
             date = _to_date(row[cols["date"]])
@@ -205,15 +288,14 @@ def import_ledger(conn, fileobj, replace=False, branch=None):
 
 
 def import_opening(conn, fileobj, date, branch=None):
-    ws = openpyxl.load_workbook(fileobj, read_only=True, data_only=True).active
-    hdr, cols = _find_header(ws, {
+    _, table, hdr, cols, _ = _read(fileobj.read(), {
         "code": ["short", "code", "productcode", "productid", "itemcode", "barcode"],
         "qty": ["qty", "quantity", "opening", "openingqty", "openingstock", "stock", "balance"],
     })
     done, unknown, items = 0, [], []
     with db.tx(conn):
         index = db.product_index(conn)
-        for row in ws.iter_rows(min_row=hdr + 1, values_only=True):
+        for row in table[hdr:]:
             code = row[cols["code"]]
             if code is None or str(code).strip() == "":
                 continue
@@ -244,13 +326,12 @@ def import_barcodes(conn, fileobj, apply=False, move=()):
     are never created) and problems (skipped, with the reason).
     With apply=False nothing is written. With apply=True the new links and the
     chosen moves are saved together, or nothing is."""
-    ws = openpyxl.load_workbook(fileobj, read_only=True, data_only=True).active
-    hdr, cols = _find_header(ws, {
+    _, table, hdr, cols, _ = _read(fileobj.read(), {
         "barcode": ["barcode", "boxbarcode", "ean", "scancode"],
         "code": ["productcode", "code", "short", "itemcode", "productid", "product"],
     })
     rows = []
-    for n, row in enumerate(ws.iter_rows(min_row=hdr + 1, values_only=True), start=hdr + 1):
+    for n, row in enumerate(table[hdr:], start=hdr + 1):
         get = lambda k: _cell_text(row[cols[k]]) if cols[k] < len(row) else ""
         barcode, code = get("barcode"), get("code")
         if barcode or code:

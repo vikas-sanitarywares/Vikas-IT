@@ -62,7 +62,7 @@ def test_brand_is_needed_and_must_match_the_file(client):
     r = send(client, text, "Cera", apply=True)
     assert r.status_code == 400 and "for Jaquar, not Cera" in r.json["error"]
     mixed = text + line("C1", "Basin")
-    assert counts(send(client, mixed, "Cera", apply=True)) == {"new": 1, "problems": 1}
+    assert counts(send(client, mixed, "Cera", apply=True)) == {"new": 1, "others": 1}
     assert products(client) == {"C1": ("Basin", "Cera")}
     # No brand column at all: the chosen brand is used, also a new one.
     assert send(client, "Code,Description\nP1,Pipe\n", "  Parry ware ", apply=True).status_code == 200

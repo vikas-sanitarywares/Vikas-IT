@@ -1,8 +1,9 @@
 // Typed access to the Flask API. Every page goes through these functions.
 import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
+import { slimExcel } from "./slimExcel";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 14;
+export const EXPECTED_API_VERSION = 15;
 
 export type Direction = "IN" | "OUT";
 /** RESERVED / RELEASED appear in Movement History only: they move no stock. */
@@ -73,7 +74,14 @@ export interface ProductImportRow { row: number; code: string; description: stri
 export interface ProductCheck extends Record<"new" | "renamed" | "same" | "repeated" | "clashes" | "problems", ProductImportRow[]> {
   brand: string;
   applied: boolean;
+  /** Where the products were read: the sheet, and the headings of the columns ("" = no such column). */
+  read: { sheet: string; more_sheets: string[]; code: string; description: string; brand: string };
+  /** Products of other brands in the same file. They are left out. */
+  others: { brand: string; count: number }[];
 }
+
+/** `fixed`: one of the shop's main brands, which always stay in the list. */
+export interface BrandRow { name: string; products: number; fixed: boolean }
 
 /** One product held for a customer. Products reserved together share `no`. */
 export interface Reservation {
@@ -421,8 +429,14 @@ export const api = {
     request<{ ok: true }>(`/api/barcodes/${encodeURIComponent(barcode)}`, { method: "DELETE" }),
   parties: (q: string, kind = "") => request<string[]>(`/api/parties?${qs({ q, kind })}`),
   brands: () => request<string[]>("/api/brands"),
+  brandList: () => request<BrandRow[]>("/api/brand-list"),
+  deleteBrand: (name: string) => request<{ removed: string }>(`/api/brands/${encodeURIComponent(name)}`, { method: "DELETE" }),
   saveBrand: (name: string) => request<{ name: string; brands: string[] }>("/api/brands", json("POST", { name })),
-  upload: <T,>(path: string, form: FormData) => request<T>(path, { method: "POST", body: form }),
+  upload: async <T,>(path: string, form: FormData) => {
+    const file = form.get("file");
+    if (path.startsWith("/api/import/") && file instanceof File) form.set("file", await slimExcel(file), file.name);
+    return request<T>(path, { method: "POST", body: form });
+  },
 
   compareGst: (f: GstFiles) => request<GstResult>("/api/gst/compare", { method: "POST", body: gstForm(f) }),
   /** The files are not kept on the server, so the Excel is made from them again. */

@@ -23,7 +23,7 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 14
+API_VERSION = 15
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
@@ -218,6 +218,17 @@ def create_app(db_path=None):
         with db.tx(c):
             name = db.save_brand(c, body().get("name"))
         return jsonify(name=name, brands=db.brands(c)), 201
+
+    @app.get("/api/brand-list")
+    def brand_list():
+        return jsonify(db.brand_list(conn()))
+
+    @app.delete("/api/brands/<path:name>")
+    def delete_brand(name):
+        c = conn()
+        with db.tx(c):
+            name = db.delete_brand(c, name)
+        return jsonify(removed=name)
 
     @app.get("/api/products/with-entries")
     def products_with_entries():

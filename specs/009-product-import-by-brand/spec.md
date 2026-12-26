@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-26
 
-**Status**: Implemented
+**Status**: Implemented (file formats and removing a brand: see [012](../012-any-price-list/spec.md))
 
 **Input**: Owner: "when a product master is imported ask for the brand, we followed the kohler
 brand excel format till now, now if I am uploading the cera, jaquar or artize I should be able

@@ -32,7 +32,8 @@ PC, `run.bat` starts the same Flask app, which serves both.
 | `counts.py` | Stock count: racks, numbering, drafts, history |
 | `reservations.py` | Reserve, change, cancel, collect, reservation log |
 | `gst.py` | GST comparison: reads two Excel files, pairs the bills, makes the Excel, keeps saved results |
-| `importers.py` | Imports: products by brand (Excel or CSV), opening stock, old ledgers, barcodes |
+| `xlsb.py` | Reads the values of an .xlsb workbook, which openpyxl can't open |
+| `importers.py` | Imports: products by brand (any Excel or CSV list with a code and a description), opening stock, old ledgers, barcodes |
 | `labels.py` | QR labels: the product code out of the text, and products that fit a damaged one |
 
 SQL is written once, for SQLite. `pg.translate()` converts it for Postgres, so every

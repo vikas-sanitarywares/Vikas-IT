@@ -80,7 +80,7 @@ function ImportSteps({ onImported }: { onImported?: () => void }) {
           <span className="text-[12px] font-medium text-slate-600">Which brand is this file for?</span>
           <BrandSelect value={brand} onChange={(b) => { setBrand(b); clear(); }} />
         </div>
-        <FilePick file={file} csv onFile={(f) => { setFile(f); clear(); }} hint="Kohler Stock Master (Short, Description, Brand), or the list with Code number, Make and Description. Other columns are ignored." />
+        <FilePick file={file} csv xlsb onFile={(f) => { setFile(f); clear(); }} hint="Any price list or product list with a code column and a description column. Other columns, such as MRP, are ignored." />
         {!check && (
           <div className="flex items-center gap-3">
             <Button disabled={!file || !brand || busy} onClick={() => send(false)}>{busy ? "Checking…" : "Check file"}</Button>
@@ -89,6 +89,15 @@ function ImportSteps({ onImported }: { onImported?: () => void }) {
         )}
         {check && (
           <>
+            <p className="text-[12.5px] text-slate-600">
+              Read from {check.read.sheet && <>sheet <b>{check.read.sheet}</b>, </>}code column <b>{check.read.code}</b> and description column <b>{check.read.description}</b>.
+              {check.read.more_sheets.length > 0 && ` Other sheets were not read: ${check.read.more_sheets.join(", ")}.`}
+            </p>
+            {check.others.length > 0 && (
+              <Callout tone="info" title="This file also has other brands">
+                {check.others.map((o) => `${o.brand}: ${products(o.count)}`).join(" · ")}. They are left out now. To add them, choose that brand above and check the same file again.
+              </Callout>
+            )}
             <div className="flex flex-col gap-2">
               <ImportList title={`New ${check.brand} products`} tone="in" rows={check.new} note="will be added">{plain}</ImportList>
               <ImportList title="Name will change" tone="amber" rows={check.renamed}>

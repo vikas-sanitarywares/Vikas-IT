@@ -579,6 +579,29 @@ def save_brand(conn, value):
     return name
 
 
+def brand_list(conn):
+    """Every brand with its number of products. The shop's own brands are fixed."""
+    used = {}
+    for r in conn.execute("SELECT brand, COUNT(*) AS n FROM products GROUP BY brand").fetchall():
+        used[r["brand"].lower()] = used.get(r["brand"].lower(), 0) + r["n"]
+    fixed = {b.lower() for b in BRANDS}
+    return [{"name": b, "products": used.get(b.lower(), 0), "fixed": b.lower() in fixed} for b in brands(conn)]
+
+
+def delete_brand(conn, value):
+    """Take a saved brand out of the list. Only one without products can go."""
+    name = " ".join(str(value or "").split())
+    row = next((b for b in brand_list(conn) if b["name"].lower() == name.lower()), None)
+    if row is None:
+        raise ValueError(f"{name} is not in the brand list")
+    if row["fixed"]:
+        raise ValueError(f"{row['name']} is one of the shop's main brands and always stays in the list")
+    if row["products"]:
+        raise ValueError(f"{row['name']} has {row['products']} products. Delete them first in Inventory, or give them another brand.")
+    conn.execute("DELETE FROM saved_brands WHERE lower(name) = lower(?)", (row["name"],))
+    return row["name"]
+
+
 BATCH = 400   # rows per INSERT statement in bulk imports
 
 
