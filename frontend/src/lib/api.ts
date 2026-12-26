@@ -2,7 +2,7 @@
 import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 13;
+export const EXPECTED_API_VERSION = 14;
 
 export type Direction = "IN" | "OUT";
 /** RESERVED / RELEASED appear in Movement History only: they move no stock. */
@@ -238,6 +238,8 @@ export interface BranchInput { name: string; place: string; kind: BranchKind }
 /** Fired when the server says the session has ended; the sign-in screen listens for it. */
 export const SIGNED_OUT_EVENT = "stock-register:signed-out";
 
+export interface LabelRead { product: Product | null; code: string | null; suggestions: Product[] }
+
 export class ApiError extends Error {
   status: number;
   data: Record<string, unknown>;
@@ -354,6 +356,16 @@ export const api = {
       return await request<Product>(`/api/lookup?${qs({ code })}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  },
+  /** A QR label (a long text with the code inside): the product, or what it may be. */
+  readLabel: async (text: string): Promise<LabelRead> => {
+    try {
+      return { product: await request<Product>(`/api/lookup?${qs({ code: text })}`), code: null, suggestions: [] };
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404)
+        return { product: null, code: (e.data.label_code as string | null) ?? null, suggestions: (e.data.suggestions as Product[]) ?? [] };
       throw e;
     }
   },

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { ScanInput } from "@/components/ScanInput";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { BookmarkCheck, Download, Printer, Search } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/AppShell";
@@ -49,7 +50,7 @@ export default function ReservationsPage() {
           <Field label="Customer, sales executive or product" className="min-w-[240px] flex-1">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-              <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search" className="pl-8.5" />
+              <ScanInput value={text} onText={setText} placeholder="Search" className="pl-8.5" />
             </div>
           </Field>
           <Field label="Reserved from" className="w-[150px]"><Input type="date" value={from} max={to || undefined} onChange={(e) => set("from", e.target.value)} /></Field>

@@ -33,6 +33,7 @@ PC, `run.bat` starts the same Flask app, which serves both.
 | `reservations.py` | Reserve, change, cancel, collect, reservation log |
 | `gst.py` | GST comparison: reads two Excel files, pairs the bills, makes the Excel, keeps saved results |
 | `importers.py` | Imports: products by brand (Excel or CSV), opening stock, old ledgers, barcodes |
+| `labels.py` | QR labels: the product code out of the text, and products that fit a damaged one |
 
 SQL is written once, for SQLite. `pg.translate()` converts it for Postgres, so every
 query must work on both.
@@ -48,6 +49,7 @@ query must work on both.
 | `lib/movement.ts` | Fields for each reason; the unconfirmed Stock In / Out lists |
 | `lib/branch.ts` | The branch an admin has chosen, and grouping branches by place |
 | `lib/notify.ts` | The pop-up after every action: `done(title, details)` and `failed(error)`. New actions use these |
+| `lib/qr.ts` | QR labels: found, choose, unknown or repeated read; `useTyped` for searches kept in the page address |
 
 After anything that changes stock, a screen calls `useRefreshStock()`.
 

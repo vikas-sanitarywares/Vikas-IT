@@ -88,6 +88,8 @@ The first branches come from `BRANCHES` (default `Kakkanad,Ernakulam`) when the 
 
 Every Stock In and Stock Out needs the details for its reason. Confirm stays disabled until they are filled in, and the server refuses a save without them.
 
+**QR labels** (Jaquar): scan them like a barcode. The app takes the Code out of the label. If letters were lost on the way, it adds nothing and lists the products it may be. The same label read many times by one press counts once.
+
 | Reason | Required |
 |---|---|
 | New stock received | Supplier, Bill / reference no |

@@ -16,6 +16,7 @@ number. The rules every spec follows are in
 | [007](007-branch-places/spec.md) | Branches grouped by place, each a warehouse or a store | Implemented |
 | [008](008-overview-reservations-gst/spec.md) | Overview: reserved stock, reservations ending soon, GST comparison | Implemented |
 | [009](009-product-import-by-brand/spec.md) | Product import by brand, from the Kohler Excel or the Cera / Jaquar / Artize list | Implemented |
+| [010](010-qr-label-scanning/spec.md) | QR label scanning: the product code out of a long label text | Implemented |
 
 001 to 004 were written after the code ("as built"), so they have no plan or task
 list. From 005 on, each folder also holds `plan.md` and `tasks.md`, written before

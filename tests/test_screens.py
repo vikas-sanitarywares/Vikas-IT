@@ -9,3 +9,9 @@ def test_pop_ups_go_through_one_helper():
     direct = [p.name for p in SRC.rglob("*.ts*")
               if p.name != "notify.ts" and ("toast(" in p.read_text(encoding="utf-8") or "toast." in p.read_text(encoding="utf-8"))]
     assert direct == []
+
+
+def test_search_boxes_do_not_write_the_address_on_every_letter():
+    """That loses letters at scanner speed; use useTyped (lib/qr.ts)."""
+    bad = [p.name for p in SRC.rglob("*.tsx") if 'setParam("q", e.target.value)' in p.read_text(encoding="utf-8")]
+    assert bad == []

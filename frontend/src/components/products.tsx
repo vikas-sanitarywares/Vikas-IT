@@ -1,9 +1,12 @@
 // Shared product pieces: search box, add / edit dialog, unknown-barcode dialog.
 import * as React from "react";
+import { ScanInput } from "@/components/ScanInput";
 import { ArrowDownToLine, ArrowUpFromLine, BookmarkCheck, BookmarkX, Search, ScanBarcode, Link2, Plus, X } from "lucide-react";
 import { done, failed } from "@/lib/notify";
 import { api, ApiError, type Movement, type Product } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { isLabel, NO_ENTER, useQr } from "@/lib/qr";
+import { QrChoices } from "./QrChoices";
 import { useProduct, useRefreshStock } from "@/lib/queries";
 import { Button } from "./ui/button";
 import { BrandSelect } from "./BrandSelect";
@@ -106,6 +109,11 @@ export function ProductPicker({ onPick, placeholder = "Scan a barcode, or type a
     const term = q.trim();
     if (!term) { setItems([]); return; }
     const my = ++seq.current;
+    if (isLabel(term)) {
+      setItems([]);
+      const t = setTimeout(() => readLabel(term), NO_ENTER);
+      return () => clearTimeout(t);
+    }
     const t = setTimeout(async () => {
       setBusy(true);
       try {
@@ -117,7 +125,21 @@ export function ProductPicker({ onPick, placeholder = "Scan a barcode, or type a
     return () => clearTimeout(t);
   }, [q]);
 
-  const pick = (p: Product) => { seq.current++; setBusy(false); setQ(""); setItems([]); setOpen(false); onPick(p); };
+  // A QR label: the product code is inside the text.
+  const qr = useQr();
+  const [choices, setChoices] = React.useState<Product[] | null>(null);
+  const [notice, setNotice] = React.useState("");
+  const readLabel = async (text: string) => {
+    seq.current++; setBusy(false); setQ(""); setItems([]);
+    try {
+      const r = await qr.read(text);
+      if (r.kind === "found") pick(r.product);
+      else if (r.kind === "choose") { setNotice(""); setChoices(r.suggestions); }
+      else if (r.kind === "unknown") { setChoices(null); if (onUnknown) onUnknown(r.code); else setNotice(`No product has the code ${r.code}, read from the QR code.`); }
+    } catch (e) { failed(e); }
+  };
+
+  const pick = (p: Product) => { setChoices(null); setNotice(""); seq.current++; setBusy(false); setQ(""); setItems([]); setOpen(false); onPick(p); };
 
   const onKeyDown = async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -127,6 +149,7 @@ export function ProductPicker({ onPick, placeholder = "Scan a barcode, or type a
       e.preventDefault();
       const code = q.trim();
       if (!code) return;
+      if (isLabel(code)) return readLabel(code);
       const exact = await api.lookup(code).catch(() => null);
       if (exact) return pick(exact);
       if (items[sel]) return pick(items[sel]);
@@ -134,7 +157,7 @@ export function ProductPicker({ onPick, placeholder = "Scan a barcode, or type a
     } else if (e.key === "Escape") setOpen(false);
   };
 
-  const showList = open && q.trim() !== "";
+  const showList = open && q.trim() !== "" && !isLabel(q);
   return (
     <div className={cn("relative", className)}>
       <div className="relative">
@@ -142,7 +165,7 @@ export function ProductPicker({ onPick, placeholder = "Scan a barcode, or type a
         <Input
           value={q}
           autoFocus={autoFocus}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => { qr.typed(q); setNotice(""); setQ(e.target.value); }}
           onKeyDown={onKeyDown}
           onFocus={() => setOpen(true)}
           onBlur={() => !inline && setTimeout(() => setOpen(false), 150)}
@@ -154,6 +177,8 @@ export function ProductPicker({ onPick, placeholder = "Scan a barcode, or type a
         />
         {busy && <Spinner className="absolute right-2.5 top-1/2 -translate-y-1/2" />}
       </div>
+      {notice && <p role="status" className="mt-1.5 text-[13px] font-medium text-out">{notice}</p>}
+      {choices && <div className="mt-2"><QrChoices items={choices} onPick={(p) => { qr.chosen(p); pick(p); }} onClose={() => setChoices(null)} /></div>}
       {showList && (
         <ul
           className={cn(
@@ -240,7 +265,7 @@ export function ProductFormDialog({ open, onOpenChange, product, initialCode = "
           <DialogBody>
             <div className="grid grid-cols-[1fr_100px] gap-3">
               <Field label="Product code">
-                <Input value={code} onChange={(e) => setCode(e.target.value)} disabled={!!product} required className="font-mono" autoFocus={!product} />
+                <ScanInput entry value={code} onText={setCode} disabled={!!product} required className="font-mono" autoFocus={!product} />
               </Field>
               <Field label="Unit">
                 <Input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="Nos" />
@@ -321,7 +346,7 @@ function BarcodeEditor({ productId }: { productId: number }) {
         ))}
       </div>
       <div className="flex gap-2">
-        <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Scan or type a barcode to add"
+        <ScanInput entry value={code} onText={setCode} placeholder="Scan or type a barcode to add"
           className="font-mono" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
         <Button type="button" variant="outline" onClick={add} disabled={busy || !code.trim()}><Plus />Add</Button>
       </div>

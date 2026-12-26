@@ -1,4 +1,5 @@
 import * as React from "react";
+import { ScanInput } from "@/components/ScanInput";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, ClipboardCheck, Download, Trash2, History as HistoryIcon, Printer, Search } from "lucide-react";
@@ -127,7 +128,7 @@ export default function HistoryPage() {
           <Field label="Product, party or bill no" className="min-w-[260px] flex-1">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-              <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search" className="pl-8.5" />
+              <ScanInput value={text} onText={setText} placeholder="Search" className="pl-8.5" />
             </div>
           </Field>
           <Field label="From" className="w-[150px]">

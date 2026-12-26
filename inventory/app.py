@@ -12,7 +12,7 @@ import openpyxl
 from flask import Flask, g, jsonify, request, send_file, send_from_directory
 from openpyxl.styles import Alignment, Font
 
-from . import auth, counts, db, gst, importers, reservations
+from . import auth, counts, db, gst, importers, labels, reservations
 
 # Dates and times are the shop's (India), also on servers that run in UTC such as Vercel.
 if hasattr(time, "tzset"):
@@ -23,7 +23,7 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 13
+API_VERSION = 14
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
@@ -145,7 +145,14 @@ def create_app(db_path=None):
     # ---------------------------------------------------------- products
     @app.get("/api/lookup")
     def lookup():
-        p, units = db.resolve_scan(conn(), request.args.get("code", ""))
+        text = request.args.get("code", "")
+        p, units = db.resolve_scan(conn(), text)
+        if p is None and labels.is_label(text):   # a QR label: the code is inside the text
+            p, code, fits = labels.read_label(conn(), text)
+            units = 1
+            if p is None:
+                return jsonify(error="not_found", label=True, label_code=code,
+                               suggestions=[product_json(f) for f in fits]), 404
         if p is None:
             return jsonify(error="not_found", code=request.args.get("code", "")), 404
         # units: how many one scan of this code stands for (a box of 2 = 2).

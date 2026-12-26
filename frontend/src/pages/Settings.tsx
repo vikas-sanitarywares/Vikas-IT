@@ -1,4 +1,5 @@
 import * as React from "react";
+import { ScanInput } from "@/components/ScanInput";
 import { NavLink, Navigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Barcode, FileUp, History, KeyRound, MapPin, PackagePlus, Trash2, Users as UsersIcon, Warehouse } from "lucide-react";
@@ -304,7 +305,7 @@ function BarcodeMapping() {
         <CardHeader title="Link a barcode" description="When a box's barcode isn't the product code, link it once and it scans as that product from then on." />
         <div className="flex flex-wrap items-end gap-3 p-4">
           <Field label="Barcode" className="w-[220px]">
-            <Input value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="Scan the box" className="font-mono" spellCheck={false} />
+            <ScanInput entry value={barcode} onText={setBarcode} placeholder="Scan the box" className="font-mono" spellCheck={false} />
           </Field>
           <Field label="Product" className="min-w-[280px] flex-1">
             {target ? (
@@ -321,7 +322,7 @@ function BarcodeMapping() {
       </Card>
       <BarcodeImport onSaved={refresh} />
       <Card className="overflow-hidden">
-        <CardHeader title="Linked barcodes" actions={<Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter" className="h-7.5 w-48" />} />
+        <CardHeader title="Linked barcodes" actions={<ScanInput value={filter} onText={setFilter} placeholder="Filter" className="h-7.5 w-48" />} />
         {links.isPending ? <Loading /> : links.isError ? <ErrorState error={links.error} onRetry={() => links.refetch()} /> : rows.length === 0 ? (
           <EmptyState icon={Barcode} title={filter ? "No linked barcode matches" : "No extra barcodes linked yet"}>Product codes always scan; only extra barcodes appear here.</EmptyState>
         ) : (

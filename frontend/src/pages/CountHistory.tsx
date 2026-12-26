@@ -1,4 +1,5 @@
 import * as React from "react";
+import { ScanInput } from "@/components/ScanInput";
 import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ClipboardCheck, ClipboardList, Trash2 } from "lucide-react";
@@ -58,7 +59,7 @@ export default function CountHistoryPage() {
       />
       <PageBody>
         <div className="flex flex-wrap items-end gap-2.5">
-          <Field label="Rack, person or product" className="min-w-[240px] flex-1"><Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search" /></Field>
+          <Field label="Rack, person or product" className="min-w-[240px] flex-1"><ScanInput value={text} onText={setText} placeholder="Search" /></Field>
           <Field label="From" className="w-[150px]"><Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="To" className="w-[150px]"><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>

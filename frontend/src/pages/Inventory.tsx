@@ -1,4 +1,5 @@
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { done, failed } from "@/lib/notify";
@@ -12,6 +13,7 @@ import { ProductFormDialog, StockBadge } from "@/components/products";
 import { ProductImportDialog } from "@/components/ProductImport";
 import { ProductReservationsDialog, StockWithReserved } from "@/components/reservations";
 import { api, type Product } from "@/lib/api";
+import { isLabel, NO_ENTER, useTyped } from "@/lib/qr";
 import { useBrands, useProducts, useRefreshStock } from "@/lib/queries";
 import { useAuth } from "@/components/AuthGate";
 import { cn, fmtNum } from "@/lib/utils";
@@ -110,12 +112,30 @@ export default function Inventory() {
   const first = cur * pageSize;
   const pageRows = rows.slice(first, first + pageSize);
 
-  const onSearchKey = async (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== "Enter" || !q.trim()) return;
+  const [text, setText] = useTyped(q, (v) => setParam("q", v));
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  const openScanned = async (typed: string) => {
+    const label = isLabel(typed);
+    if (label) setText("");   // ready for the next read
     // A scanned barcode or exact code opens the product straight away.
-    const p = await api.lookup(q.trim()).catch(() => null);
-    if (p) navigate(`/inventory/${p.id}`);
+    // A QR label that was only partly read leaves the best guess in the search.
+    const r = await api.readLabel(typed).catch(() => null);
+    if (r?.product) navigate(`/inventory/${r.product.id}`);
+    else if (label) {
+      const guess = r?.suggestions[0]?.code ?? r?.code ?? "";
+      flushSync(() => setText(guess));
+      searchRef.current?.select();   // the next read replaces it
+      failed(guess ? `Showing the closest match, ${guess}. Scan again if it is not the one.` : "Scan it again, or type the product code.", "The QR code was only partly read");
+    }
   };
+  const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && text.trim()) openScanned(text.trim());
+  };
+  React.useEffect(() => {   // a QR label typed without Enter at the end
+    if (!isLabel(text)) return;
+    const t = setTimeout(() => openScanned(text.trim()), NO_ENTER);
+    return () => clearTimeout(t);
+  }, [text]);
 
   const cell = (p: Product, id: ColId) => {
     switch (id) {
@@ -158,8 +178,9 @@ export default function Inventory() {
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <Input
               autoFocus
-              value={q}
-              onChange={(e) => setParam("q", e.target.value)}
+              ref={searchRef}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
               onKeyDown={onSearchKey}
               placeholder="Search name or code, or scan a barcode"
               className="pl-8.5"

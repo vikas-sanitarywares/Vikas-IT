@@ -1,4 +1,5 @@
 import * as React from "react";
+import { ScanInput } from "@/components/ScanInput";
 import { Link } from "react-router-dom";
 import { AlertTriangle, BookmarkCheck, BookmarkPlus, ArrowDownToLine, ArrowUpFromLine, CalendarDays, Check, ChevronDown, Minus, Plus, ScanBarcode, Search, Settings2, X, Info } from "lucide-react";
 import { done, failed } from "@/lib/notify";
@@ -16,6 +17,8 @@ import { api, ApiError, type Direction, type Product, type Reservation, type Res
 import { missingDetails, REASON_FIELDS, useMovementStore, type Draft, type FieldKey, type Line } from "@/lib/movement";
 import { useConfig, useProducts, useRefreshStock, useReservations, useWaiting } from "@/lib/queries";
 import { addDays, beep, cn, fmtDate } from "@/lib/utils";
+import { isLabel, NO_ENTER, useQr } from "@/lib/qr";
+import { QrChoices } from "@/components/QrChoices";
 
 /** `details`: the message is about empty required details; it goes once they're filled. */
 type Feedback = { kind: "ok" | "warn" | "err"; text: React.ReactNode; details?: boolean } | null;
@@ -85,6 +88,11 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
     const term = q.trim();
     const my = ++searchSeq.current;
     if (term.length < 2) { setHits([]); setHitsOpen(false); return; }
+    if (isLabel(term)) {
+      setHits([]); setHitsOpen(false);
+      const t = setTimeout(() => readLabel(term), NO_ENTER);
+      return () => clearTimeout(t);
+    }
     const t = setTimeout(async () => {
       try {
         const rows = await api.search(term, 12);
@@ -217,6 +225,29 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
     }
     await add(p);
   }
+
+  /** A QR label: the product code is inside the text. A damaged one is never added by itself. */
+  const qr = useQr();
+  const [choices, setChoices] = React.useState<Product[] | null>(null);
+  function readLabel(text: string) {
+    clearSearch();
+    const read = qr.read(text);   // now, not in the queue: it notes when the label was typed
+    enqueue(async () => {
+      let r;
+      try { r = await read; } catch (e) {
+        beep(false);
+        setFeedback({ kind: "err", text: e instanceof Error ? e.message : String(e) });
+        return;
+      }
+      if (r.kind === "repeat") return;
+      setResult(null);
+      if (r.kind === "choose") { beep(false); setFeedback(null); setChoices(r.suggestions); return; }
+      setChoices(null);
+      if (r.kind === "unknown") return scan(r.code);
+      await add(r.product);
+    });
+  }
+  const choose = (p: Product) => { qr.chosen(p); setChoices(null); enqueue(() => add(p)); focusScan(); };
 
   /** Put a product on the list (or save it at once in "save each scan" mode). */
   async function add(p: Product) {
@@ -486,7 +517,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
               aria-expanded={hitsOpen}
               aria-controls="scan-hits"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => { qr.typed(q); setQ(e.target.value); }}
               onBlur={() => setTimeout(() => setHitsOpen(false), 150)}
               onFocus={() => hits.length && q.trim() && setHitsOpen(true)}
               onKeyDown={async (e) => {
@@ -501,6 +532,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                 e.preventDefault();
                 const code = q.trim();
                 if (!code) return;
+                if (isLabel(code)) return readLabel(code);
                 if (hitsOpen && picking && hits[hitSel]) return pickHit(hits[hitSel]);
                 if (hitsOpen && hits.length) {
                   // Typed by hand while the list is showing: an exact code or
@@ -512,6 +544,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                   return;
                 }
                 clearSearch();
+                setChoices(null);
                 enqueue(() => scan(code));
               }}
             />
@@ -520,7 +553,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
               {saving ? "Saving…" : autoSave ? "Each scan saves at once" : "Ready to scan"}
             </span>
           </div>
-          {hitsOpen && q.trim().length >= 2 && (
+          {hitsOpen && q.trim().length >= 2 && !isLabel(q) && (
             <div className="relative">
               <ul id="scan-hits" role="listbox" aria-label="Matching products" className="absolute inset-x-0 top-0 z-30 max-h-80 overflow-auto rounded-md border border-slate-200 bg-white p-1 shadow-lg">
                 {hits.length === 0 && <li className="px-2.5 py-2 text-[13px] text-slate-500">No product matches “{q.trim()}”</li>}
@@ -573,6 +606,8 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
           </div>
         </Card>
 
+        {choices && <QrChoices items={choices} onPick={choose} onClose={() => { setChoices(null); focusScan(); }} />}
+
         {result && (
           <Callout tone={result.ok ? "success" : "error"} title={result.title}
             action={<Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => setResult(null)}><X /></Button>}>
@@ -590,9 +625,9 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                   <span className="text-[12.5px] text-slate-500">{lines.length} product{lines.length === 1 ? "" : "s"} · {units} unit{units === 1 ? "" : "s"}</span>
                   <div className="relative">
                     <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
-                    <Input
+                    <ScanInput
                       value={listQ}
-                      onChange={(e) => setListQ(e.target.value)}
+                      onText={setListQ}
                       onKeyDown={(e) => { if (e.key === "Escape") { setListQ(""); focusScan(); } }}
                       placeholder="Search this list"
                       aria-label="Search the scanned products"
@@ -619,7 +654,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
             })()}
             {lines.length === 0 ? (
               <EmptyState icon={ScanBarcode} title="Nothing scanned yet">
-                Scan a barcode to start. Scanning the same product again adds 1 to its quantity. A box barcode like 2P… adds the 2 in the box.
+                Scan a barcode or QR code to start. Scanning the same product again adds 1 to its quantity. A box barcode like 2P… adds the 2 in the box.
               </EmptyState>
             ) : (
               <Table>
@@ -816,7 +851,7 @@ function ChooseReservation({ rows, onPick }: { rows: Reservation[]; onPick: (r: 
   if (!rows.length) return <p className="text-[13px] text-slate-600">Nothing is reserved in this branch.</p>;
   return (
     <div className="flex flex-col gap-2">
-      <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Which customer has come? Search name, sales executive or product" aria-label="Search reservations" />
+      <ScanInput autoFocus value={q} onText={setQ} placeholder="Which customer has come? Search name, sales executive or product" aria-label="Search reservations" />
       <ul className="max-h-72 divide-y divide-slate-100 overflow-auto rounded-md border border-slate-200">
         {shown.length === 0 && <li className="px-3 py-2 text-[13px] text-slate-500">No reservation matches “{q}”</li>}
         {shown.map((g) => (
