@@ -41,7 +41,7 @@ The left menu has three groups.
 - **Reservations**: the Stock Reservation Report. Change, extend or cancel a reservation, and print or export the list. Inventory shows stock as total/reserved.
 - **Stock count**: count one rack at a time; the balance becomes what was counted. Drafts are kept, and **Stock count history** shows every count.
 - **Movement History**: every movement across all products, with stock reserved and released, filtered by date, direction or text. Print and Excel. Only an admin can delete entries.
-- **GST comparison** (admin and Accounts): choose the GSTR-2B Excel file from the GST website and your own GST Input Listing for all branches. Bills are matched by supplier GSTIN, invoice number and date, and differences up to ₹3 are accepted. The result lists bills whose amounts differ, bills missing on either side, and bills that look mistyped. The B2B and Cr Nt tabs are always compared; tick **B2B A** to include amended bills. Each list has its own **Print / PDF** and **Excel** buttons, and there are buttons for all lists. **Save to history** keeps the result; open it again under **GST history** (only an admin can delete one). The Excel files themselves are never kept.
+- **GST comparison** (admin and Accounts): choose the GSTR-2B Excel file from the GST website and your own GST Input Listing for all branches. Bills are matched by supplier GSTIN, invoice number and date, and differences up to ₹3 are accepted. The result lists bills whose amounts differ, bills missing on either side, and bills that look mistyped. The B2B and Cr Nt tabs are always compared; select **B2B A** to include amended bills. Each list has its own **Print / PDF** and **Excel** buttons, and there are buttons for all lists. **Save to history** keeps the result; open it again under **GST history** (only an admin can delete one). The Excel files themselves are never kept.
 - **Settings**: opening stock, product import, opening stock import, historical ledger import, and barcode mapping. Anything that replaces existing data asks first and says what will change.
 
 ## First-time setup
@@ -89,6 +89,8 @@ The first branches come from `BRANCHES` (default `Kakkanad,Ernakulam`) when the 
 Every Stock In and Stock Out needs the details for its reason. Confirm stays disabled until they are filled in, and the server refuses a save without them.
 
 **QR labels** (Jaquar): scan them like a barcode. The app takes the Code out of the label. If letters were lost on the way, it adds nothing and lists the products it may be. The same label read many times by one press counts once.
+
+**Removing a brand** (admin): in Inventory choose the brand, press **Delete all …** and type its name. Products with stock entries or reservations are always kept. The box at the top of the list selects every product in the view; Movement History works the same way for entries.
 
 | Reason | Required |
 |---|---|

@@ -71,18 +71,20 @@ export default function Inventory() {
   const used = useQuery({ queryKey: ["products", "with-entries"], queryFn: api.productsWithEntries, enabled: isAdmin });
   const usedSet = React.useMemo(() => new Set(used.data ?? []), [used.data]);
   const [picked, setPicked] = React.useState<Map<number, string>>(new Map());
-  const [askDelete, setAskDelete] = React.useState(false);
+  // What the delete window is about: the selected products, or a whole brand.
+  const [ask, setAsk] = React.useState<{ ids: number[]; codes: string[]; brand?: string; kept: number } | null>(null);
   const [deleting, setDeleting] = React.useState(false);
   const togglePick = (p: Product) => setPicked((s) => { const n = new Map(s); if (n.has(p.id)) n.delete(p.id); else n.set(p.id, p.code); return n; });
   const doDelete = async () => {
+    if (!ask) return;
     setDeleting(true);
     try {
-      const r = await api.deleteProducts([...picked.keys()]);
-      done(r.deleted.length === 1 ? "Product deleted" : "Products deleted", `${r.deleted.length} deleted${r.skipped.length ? `, ${r.skipped.length} kept because they have stock entries` : ""}`);
+      const r = await api.deleteProducts(ask.ids);
+      done(r.deleted.length === 1 ? "Product deleted" : "Products deleted", `${ask.brand ? `${ask.brand}: ` : ""}${fmtNum(r.deleted.length)} deleted${ask.kept + r.skipped.length ? `, ${fmtNum(ask.kept + r.skipped.length)} kept because they have stock entries` : ""}`);
       setPicked(new Map());
       await refresh();
     } catch (e) { failed(e); }
-    finally { setDeleting(false); setAskDelete(false); }
+    finally { setDeleting(false); setAsk(null); }
   };
 
   const all = React.useMemo(() => products.data ?? [], [products.data]);
@@ -104,6 +106,16 @@ export default function Inventory() {
     }
     return list;
   }, [all, q, stock, brand, sort]);
+
+  // The box at the top selects every product in this view, on all pages.
+  const free = React.useMemo(() => (used.data ? rows.filter((p) => !usedSet.has(p.id)) : []), [rows, used.data, usedSet]);
+  const allPicked = free.length > 0 && free.every((p) => picked.has(p.id));
+  const toggleAll = () => setPicked((s) => (allPicked ? new Map() : new Map([...s, ...free.map((p) => [p.id, p.code] as const)])));
+  const askBrand = () => {
+    const mine = all.filter((p) => p.brand === brand);
+    const go = mine.filter((p) => !usedSet.has(p.id));
+    setAsk({ ids: go.map((p) => p.id), codes: go.map((p) => p.code), brand, kept: mine.length - go.length });
+  };
 
   const cols = COLS.filter((c) => !hidden.includes(c.id));
   const total = rows.length;
@@ -210,14 +222,16 @@ export default function Inventory() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+          {isAdmin && brand && used.data && all.some((p) => p.brand === brand) && (
+            <Button variant="outline" className="text-out hover:bg-out-soft hover:text-out" onClick={askBrand}><Trash2 />Delete all {brand}</Button>
+          )}
         </div>
 
         {isAdmin && picked.size > 0 && (
           <div className="flex flex-wrap items-center gap-3 rounded-md border border-out-line bg-out-soft px-3 py-2 text-[13px]">
-            <b>{picked.size} product{picked.size === 1 ? "" : "s"} ticked</b>
+            <b>{fmtNum(picked.size)} product{picked.size === 1 ? "" : "s"} selected</b>
             <span className="text-slate-600">{[...picked.values()].slice(0, 8).join(", ")}{picked.size > 8 && " …"}</span>
-            <Button variant="link" className="text-slate-600" onClick={() => setPicked(new Map())}>Untick all</Button>
-            <Button variant="danger" size="sm" className="ml-auto" onClick={() => setAskDelete(true)}><Trash2 />Delete {picked.size} product{picked.size === 1 ? "" : "s"}</Button>
+            <Button variant="danger" size="sm" className="ml-auto" onClick={() => setAsk({ ids: [...picked.keys()], codes: [...picked.values()], kept: 0 })}><Trash2 />Delete {fmtNum(picked.size)} product{picked.size === 1 ? "" : "s"}</Button>
           </div>
         )}
         <Card className="flex min-h-0 flex-col overflow-hidden">
@@ -234,7 +248,12 @@ export default function Inventory() {
               <table className="w-full border-separate border-spacing-0 text-[13px]">
                 <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10">
                   <tr>
-                    {isAdmin && <TH className="w-10"><span className="sr-only">Tick to delete</span></TH>}
+                    {isAdmin && (
+                      <TH className="w-10">
+                        <Checkbox checked={allPicked ? true : picked.size > 0 ? "indeterminate" : false} disabled={!free.length} onCheckedChange={toggleAll}
+                          aria-label="Select all products in this view" title={`Select all ${fmtNum(free.length)} products in this view that can be deleted`} />
+                      </TH>
+                    )}
                     {cols.map((c) => {
                       const on = sort.id === c.id;
                       return (
@@ -263,7 +282,7 @@ export default function Inventory() {
                           {usedSet.has(p.id) ? (
                             <span title="Has stock entries, so it can't be deleted (its history is kept)"><Checkbox disabled aria-label={`${p.code} has stock entries and can't be deleted`} /></span>
                           ) : (
-                            <Checkbox checked={picked.has(p.id)} onCheckedChange={() => togglePick(p)} aria-label={`Tick ${p.code} to delete`} />
+                            <Checkbox checked={picked.has(p.id)} onCheckedChange={() => togglePick(p)} aria-label={`Select ${p.code}`} />
                           )}
                         </TD>
                       )}
@@ -297,11 +316,23 @@ export default function Inventory() {
           )}
         </Card>
       </PageBody>
-      <ConfirmDialog open={askDelete} onOpenChange={setAskDelete} tone="danger" title={`Delete ${picked.size} product${picked.size === 1 ? "" : "s"}?`}
-        confirmLabel="Delete" onConfirm={doDelete} busy={deleting}>
-        <p><b>{[...picked.values()].slice(0, 20).join(", ")}{picked.size > 20 && ` and ${picked.size - 20} more`}</b> will be removed from the product list, with any barcodes linked to them. This can't be undone.</p>
-        <p className="mt-2 text-slate-600">Only products with no stock entries can be deleted; any that have entries are kept.</p>
-      </ConfirmDialog>
+      {ask && (
+        <ConfirmDialog open onOpenChange={(v) => !v && !deleting && setAsk(null)} tone="danger"
+          title={ask.brand ? `Delete all ${ask.brand} products?` : `Delete ${fmtNum(ask.ids.length)} product${ask.ids.length === 1 ? "" : "s"}?`}
+          confirmLabel={deleting ? "Deleting…" : `Delete ${fmtNum(ask.ids.length)}`} onConfirm={doDelete}
+          busy={deleting || !ask.ids.length}
+          mustType={!ask.ids.length ? undefined : ask.brand ?? (ask.ids.length > 25 ? "DELETE" : undefined)}>
+          {ask.ids.length > 0 ? (
+            <p>
+              {ask.brand && <><b>{fmtNum(ask.ids.length)}</b> {ask.brand} product{ask.ids.length === 1 ? "" : "s"}: </>}
+              <b>{ask.codes.slice(0, ask.brand ? 5 : 20).join(", ")}{ask.codes.length > (ask.brand ? 5 : 20) && ` and ${fmtNum(ask.codes.length - (ask.brand ? 5 : 20))} more`}</b> will be removed from the product list in every branch, with any barcodes linked to them. This can't be undone.
+            </p>
+          ) : <p>None of the {ask.brand} products can be deleted.</p>}
+          <p className="mt-2 text-slate-600">
+            {ask.kept > 0 ? <><b>{fmtNum(ask.kept)}</b> will be kept, because they have stock entries or reservations.</> : "Products with stock entries or reservations are never deleted."}
+          </p>
+        </ConfirmDialog>
+      )}
       <ProductFormDialog open={!!editing} onOpenChange={(v) => !v && setEditing(null)} product={editing} />
       {reservedOf && <ProductReservationsDialog product={reservedOf} onClose={() => setReservedOf(null)} />}
       {isAdmin && <ProductImportDialog open={importing} onOpenChange={setImporting} />}

@@ -804,7 +804,7 @@ def delete_movements(conn, ids, branch=None):
     With `branch`, every entry must belong to that branch."""
     ids = sorted({int(i) for i in ids})
     if not ids:
-        raise StockError("Tick at least one entry")
+        raise StockError("Select at least one entry")
     rows = []
     for i in range(0, len(ids), BATCH):
         chunk = ids[i:i + BATCH]
@@ -824,7 +824,7 @@ def delete_movements(conn, ids, branch=None):
         codes = sorted(get_product(conn, pid)["code"] for pid, _ in bad)
         raise StockError("Nothing was deleted: removing these entries would leave stock below zero for "
                          + ", ".join(codes[:10]) + (" …" if len(codes) > 10 else "")
-                         + " (stock that was later sold). Tick the stock out entries too, or untick those stock in entries.")
+                         + " (stock that was later sold). Select the stock out entries too, or leave those stock in entries out.")
     return {"deleted": len(rows), "products": len({k[0] for k in pairs})}
 
 
@@ -853,21 +853,26 @@ def delete_products(conn, ids):
     Products that have entries are skipped and listed: their history is kept."""
     ids = sorted({int(i) for i in ids})
     if not ids:
-        raise ValueError("Tick at least one product")
+        raise ValueError("Select at least one product")
     used = products_with_entries(conn)
     deleted, skipped = [], []
-    for pid in ids:
-        p = get_product(conn, pid)
-        if p is None:
+    # In batches: a whole brand is over 2,000 products, too many to do one by one online.
+    for i in range(0, len(ids), BATCH):
+        chunk = ids[i:i + BATCH]
+        rows = conn.execute(f"SELECT id, code FROM products WHERE id IN ({', '.join('?' * len(chunk))}) ORDER BY id",
+                            chunk).fetchall()
+        skipped += [r["code"] for r in rows if r["id"] in used]
+        free = [r["id"] for r in rows if r["id"] not in used]
+        deleted += [r["code"] for r in rows if r["id"] not in used]
+        if not free:
             continue
-        (skipped if pid in used else deleted).append(p["code"])
-        if pid not in used:
-            conn.execute("DELETE FROM barcodes WHERE product_id = ?", (pid,))
-            # Count history keeps the code and name; an open draft just loses the line.
-            conn.execute("DELETE FROM stock_count_items WHERE product_id = ? AND count_id IN "
-                         "(SELECT id FROM stock_counts WHERE status = 'draft')", (pid,))
-            conn.execute("UPDATE stock_count_items SET product_id = NULL WHERE product_id = ?", (pid,))
-            conn.execute("DELETE FROM products WHERE id = ?", (pid,))
+        marks = f"({', '.join('?' * len(free))})"
+        conn.execute(f"DELETE FROM barcodes WHERE product_id IN {marks}", free)
+        # Count history keeps the code and name; an open draft just loses the line.
+        conn.execute(f"DELETE FROM stock_count_items WHERE product_id IN {marks} AND count_id IN "
+                     "(SELECT id FROM stock_counts WHERE status = 'draft')", free)
+        conn.execute(f"UPDATE stock_count_items SET product_id = NULL WHERE product_id IN {marks}", free)
+        conn.execute(f"DELETE FROM products WHERE id IN {marks}", free)
     return {"deleted": deleted, "skipped": skipped}
 
 

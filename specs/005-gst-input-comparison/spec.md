@@ -109,7 +109,7 @@ suppliers. Keeping results in the system is [006](../006-gst-comparison-history/
   do not hide the ordinary missing bills.
 - **Tabs of the official workbook**: B2B (invoices) and Cr Nt (credit and debit notes) are
   always compared. B2B A (amended invoices) is not updated regularly, so it is compared only
-  when the user ticks it; its bills are then marked "Amended". The number of bills in each tab
+  when the user selects it; its bills are then marked "Amended". The number of bills in each tab
   is shown, with the tabs left out named as not included.
 - **No B2B or Cr Nt tab** in the official file: the user is warned.
 - Spaces and capital or small letters in GSTINs and invoice numbers are ignored.

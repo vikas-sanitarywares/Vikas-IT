@@ -3,7 +3,7 @@ import * as React from "react";
 import * as LabelPrimitive from "@radix-ui/react-label";
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import { AlertTriangle, Check, Info, Loader2, RotateCw } from "lucide-react";
+import { AlertTriangle, Check, Info, Loader2, Minus, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
@@ -44,12 +44,13 @@ export function Checkbox({ className, ...props }: React.ComponentProps<typeof Ch
       className={cn(
         "peer size-4 shrink-0 rounded-[4px] border border-slate-300 bg-white shadow-xs focus-visible:ring-2 focus-visible:ring-blue-500/40",
         "data-[state=checked]:border-slate-900 data-[state=checked]:bg-slate-900 data-[state=checked]:text-white cursor-pointer",
+        "data-[state=indeterminate]:border-slate-900 data-[state=indeterminate]:bg-slate-900 data-[state=indeterminate]:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-50",
         className,
       )}
       {...props}
     >
       <CheckboxPrimitive.Indicator className="flex items-center justify-center">
-        <Check className="size-3" strokeWidth={3} />
+        {props.checked === "indeterminate" ? <Minus className="size-3" strokeWidth={3} /> : <Check className="size-3" strokeWidth={3} />}
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );

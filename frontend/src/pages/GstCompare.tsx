@@ -76,7 +76,7 @@ export default function GstComparePage() {
               onChange={(e) => { setAmended(e.target.checked); if (done) void compare(e.target.checked); }} />
             <span>
               <span className="font-medium">Also compare the B2B A tab (amended bills)</span>
-              <span className="block text-[12.5px] text-slate-500">B2B and Cr Nt are always compared. Tick this only when the B2B A tab is up to date.</span>
+              <span className="block text-[12.5px] text-slate-500">B2B and Cr Nt are always compared. Select this only when the B2B A tab is up to date.</span>
             </span>
           </label>
           <div className="flex items-center gap-3 border-t border-slate-200 px-4 py-3">

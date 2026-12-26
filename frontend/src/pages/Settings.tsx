@@ -249,7 +249,7 @@ function LedgerImport() {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       // The server refuses to overwrite a product that already has entries unless asked.
-      if (!replace && e instanceof ApiError && /already has \d+ entries/.test(msg)) setExisting(msg.replace(/\s*Tick .replace.*$/, "").replace(/\.$/, ""));
+      if (!replace && e instanceof ApiError && /already has \d+ entries/.test(msg)) setExisting(msg.replace(/\s*Choose .replace.*$/, "").replace(/\.$/, ""));
       else { setOutcome({ tone: "error", title: "Import failed. Nothing was changed.", body: msg }); failed(msg, "Import failed. Nothing was changed."); setExisting(null); }
     } finally { setBusy(false); }
   };
@@ -400,7 +400,7 @@ function BarcodeImport({ onSaved }: { onSaved: () => Promise<unknown> }) {
               <ImportList<BcRow> title="New links" tone="in" rows={check.new} note="will be saved">
                 {(r) => (<><TD className="w-56 font-mono text-[12.5px]">{r.barcode}</TD><TD className="w-40"><Code>{r.code}</Code></TD><TD>{r.description}</TD></>)}
               </ImportList>
-              <ImportList<BcRow> title="Linked to a different product" tone="amber" rows={check.moves} note="tick the ones to move">
+              <ImportList<BcRow> title="Linked to a different product" tone="amber" rows={check.moves} note="select the ones to move">
                 {(r) => (
                   <>
                     <TD className="w-10"><Checkbox checked={move.has(r.barcode)} onCheckedChange={() => toggle(r.barcode)} aria-label={`Move ${r.barcode}`} /></TD>
@@ -411,7 +411,7 @@ function BarcodeImport({ onSaved }: { onSaved: () => Promise<unknown> }) {
               </ImportList>
               {check.moves.length > 1 && (
                 <label className="flex w-fit cursor-pointer items-center gap-2 pl-1 text-[12.5px] text-slate-600">
-                  <Checkbox checked={allMoves} onCheckedChange={() => setMove(allMoves ? new Set() : new Set(check.moves.map((r) => r.barcode)))} />Tick all {check.moves.length}
+                  <Checkbox checked={allMoves} onCheckedChange={() => setMove(allMoves ? new Set() : new Set(check.moves.map((r) => r.barcode)))} />Select all {check.moves.length}
                 </label>
               )}
               <ImportList<BcRow> title="Already linked to that product" tone="neutral" rows={check.same} note="nothing to do">
@@ -432,7 +432,7 @@ function BarcodeImport({ onSaved }: { onSaved: () => Promise<unknown> }) {
                 {busy ? "Saving…" : toSave === 0 ? "Nothing to save" : `Save ${toSave} link${toSave === 1 ? "" : "s"}`}
               </Button>
               <Button variant="outline" disabled={busy} onClick={() => { setCheck(null); setMove(new Set()); }}>Cancel</Button>
-              {check.moves.length > 0 && <span className="text-[12.5px] text-slate-500">{move.size} of {check.moves.length} moves ticked</span>}
+              {check.moves.length > 0 && <span className="text-[12.5px] text-slate-500">{move.size} of {check.moves.length} moves selected</span>}
             </div>
           </>
         )}

@@ -47,26 +47,24 @@ export default function HistoryPage() {
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const filtered = !!(from || to || type || q);
 
-  // Admin: tick entries (or every entry matching the filters) and delete them together.
+  // Admin: select entries (or every entry matching the filters) and delete them together.
   const [picked, setPicked] = React.useState<Map<number, { code?: string; type: string; qty: number }>>(new Map());
   const [askDelete, setAskDelete] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [selectingAll, setSelectingAll] = React.useState(false);
-  React.useEffect(() => { setPicked(new Map()); }, [from, to, type, q, branch]);
+  React.useEffect(() => { setPicked(new Map()); setAllOf(0); }, [from, to, type, q, branch]);
   const toggle = (m: History["rows"][number]) => setPicked((s) => {
     const n = new Map(s);
     if (n.has(m.id)) n.delete(m.id); else n.set(m.id, { code: m.code, type: m.type, qty: m.qty });
     return n;
   });
-  // Reservation rows are a log, not stock entries: they can't be ticked or deleted.
+  // Reservation rows are a log, not stock entries: they can't be selected or deleted.
   const pageRows = (history.data?.rows ?? []).filter((m) => !isReservation(m));
-  const pageAll = pageRows.length > 0 && pageRows.every((m) => picked.has(m.id));
-  const togglePage = () => setPicked((s) => {
-    const n = new Map(s);
-    for (const m of pageRows) { if (pageAll) n.delete(m.id); else n.set(m.id, { code: m.code, type: m.type, qty: m.qty }); }
-    return n;
-  });
-  const pickAllMatching = async () => {
+  // The box at the top selects every entry matching the filters, on all pages.
+  const [allOf, setAllOf] = React.useState(0);   // how many entries that was
+  const allPicked = picked.size > 0 && (picked.size === allOf || picked.size === total);
+  const toggleAll = async () => {
+    if (allPicked) { setPicked(new Map()); return; }
     setSelectingAll(true);
     try {
       const n = new Map<number, { code?: string; type: string; qty: number }>();
@@ -78,6 +76,7 @@ export default function HistoryPage() {
         if (read >= r.total || !r.rows.length) break;
       }
       setPicked(n);
+      setAllOf(n.size);
     } catch (e) { failed(e); }
     finally { setSelectingAll(false); }
   };
@@ -164,11 +163,7 @@ export default function HistoryPage() {
         )}
         {isAdmin && picked.size > 0 && (
           <div className="flex flex-wrap items-center gap-3 rounded-md border border-out-line bg-out-soft px-3 py-2 text-[13px]">
-            <b>{fmtNum(picked.size)} entr{picked.size === 1 ? "y" : "ies"} ticked</b>
-            {picked.size < total && (
-              <Button variant="link" disabled={selectingAll} onClick={pickAllMatching}>{selectingAll ? "Selecting…" : "Tick all matching these filters"}</Button>
-            )}
-            <Button variant="link" className="text-slate-600" onClick={() => setPicked(new Map())}>Untick all</Button>
+            <b>{fmtNum(picked.size)} entr{picked.size === 1 ? "y" : "ies"} selected</b>
             <Button variant="danger" size="sm" className="ml-auto" onClick={() => setAskDelete(true)}><Trash2 />Delete {fmtNum(picked.size)} entr{picked.size === 1 ? "y" : "ies"}</Button>
           </div>
         )}
@@ -188,7 +183,10 @@ export default function HistoryPage() {
                 <THead>
                   <tr>
                     {isAdmin && (
-                      <TH className="w-10"><Checkbox checked={pageAll} onCheckedChange={togglePage} aria-label="Tick every entry on this page" /></TH>
+                      <TH className="w-10">
+                        <Checkbox checked={allPicked ? true : picked.size > 0 ? "indeterminate" : false} disabled={selectingAll || (!pageRows.length && pages === 1)} onCheckedChange={toggleAll}
+                          aria-label="Select all entries matching these filters" title="Select all entries matching these filters" />
+                      </TH>
                     )}
                     <TH className="w-28">Date</TH>
                     <TH>Product</TH>
@@ -205,7 +203,7 @@ export default function HistoryPage() {
                       <TR key={m.id} className={cn("cursor-pointer hover:bg-slate-50", picked.has(m.id) && "bg-out-soft/60")} onClick={() => navigate(`/inventory/${m.product_id}`)}>
                         {isAdmin && (
                           <TD onClick={(e) => e.stopPropagation()}>
-                            {!isReservation(m) && <Checkbox checked={picked.has(m.id)} onCheckedChange={() => toggle(m)} aria-label={`Tick entry ${m.code} ${fmtDate(m.date)}`} />}
+                            {!isReservation(m) && <Checkbox checked={picked.has(m.id)} onCheckedChange={() => toggle(m)} aria-label={`Select entry ${m.code} ${fmtDate(m.date)}`} />}
                           </TD>
                         )}
                         <TD className="whitespace-nowrap tabular text-slate-600">{fmtDate(m.date)}</TD>
@@ -245,7 +243,7 @@ export default function HistoryPage() {
         </Card>
       </PageBody>
       <ConfirmDialog open={askDelete} onOpenChange={setAskDelete} tone="danger" title={`Delete ${fmtNum(picked.size)} entr${picked.size === 1 ? "y" : "ies"}?`}
-        confirmLabel={`Delete ${fmtNum(picked.size)}`} onConfirm={doDelete} busy={deleting}>
+        confirmLabel={`Delete ${fmtNum(picked.size)}`} onConfirm={doDelete} busy={deleting} mustType={picked.size > 25 ? "DELETE" : undefined}>
         <p>These stock entries will be removed for good, and stock balances will change to match. This can't be undone.</p>
         <p className="mt-2">Products: <b>{pickedCodes.slice(0, 15).join(", ")}{pickedCodes.length > 15 && ` and ${pickedCodes.length - 15} more`}</b></p>
         <p className="mt-2 text-slate-600">If deleting a stock in would leave stock below zero (because it was later sold), nothing is deleted.</p>

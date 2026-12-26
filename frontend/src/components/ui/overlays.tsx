@@ -6,6 +6,7 @@ import * as DropdownPrimitive from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
+import { Input } from "./primitives";
 
 // ------------------------------------------------------------------ Dialog
 export const Dialog = DialogPrimitive.Root;
@@ -52,7 +53,8 @@ export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLD
 }
 
 /** A yes / no question in a dialog, used before anything that can't be undone. */
-export function ConfirmDialog({ open, onOpenChange, title, children, confirmLabel, tone = "default", onConfirm, busy }: {
+/** `mustType`: a word to type before the button works, for deleting a lot at once. */
+export function ConfirmDialog({ open, onOpenChange, title, children, confirmLabel, tone = "default", onConfirm, busy, mustType }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   title: React.ReactNode;
@@ -61,20 +63,30 @@ export function ConfirmDialog({ open, onOpenChange, title, children, confirmLabe
   tone?: "default" | "danger";
   onConfirm: () => void;
   busy?: boolean;
+  mustType?: string;
 }) {
+  const [word, setWord] = React.useState("");
+  React.useEffect(() => { if (open) setWord(""); }, [open]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title={title}>
         {children && (
           <DialogBody className="text-[13.5px] leading-relaxed text-slate-700">
             <div>{children}</div>
+            {mustType && (
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[13px]">Type <b>{mustType}</b> to confirm</span>
+                <Input value={word} onChange={(e) => setWord(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
+              </label>
+            )}
           </DialogBody>
         )}
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline">Cancel</Button>
           </DialogClose>
-          <Button variant={tone === "danger" ? "danger" : "default"} onClick={onConfirm} disabled={busy}>
+          <Button variant={tone === "danger" ? "danger" : "default"} onClick={onConfirm}
+            disabled={busy || (!!mustType && word.trim().toLowerCase() !== mustType.toLowerCase())}>
             {confirmLabel}
           </Button>
         </DialogFooter>

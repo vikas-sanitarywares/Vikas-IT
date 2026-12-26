@@ -549,7 +549,7 @@ def create_app(db_path=None):
 
     @app.post("/api/movements/delete")
     def delete_movements_bulk():
-        """Admin: delete the ticked entries together, or none of them."""
+        """Admin: delete the selected entries together, or none of them."""
         ids = body().get("ids") or []
         c = conn()
         try:

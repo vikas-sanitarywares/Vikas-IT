@@ -175,7 +175,7 @@ def import_ledger(conn, fileobj, replace=False, branch=None):
     existing = conn.execute(f"SELECT COUNT(*) FROM movements WHERE product_id = ?{bw}",
                             [product["id"]] + ba).fetchone()[0]
     if existing and not replace:
-        raise ValueError(f"{code} already has {existing} entries at {branch}. Tick 'replace' to overwrite them.")
+        raise ValueError(f"{code} already has {existing} entries at {branch}. Choose 'replace' to overwrite them.")
     count = 0
     with db.tx(conn):
         conn.execute(f"DELETE FROM movements WHERE product_id = ?{bw}", [product["id"]] + ba)
@@ -310,7 +310,7 @@ def import_barcodes(conn, fileobj, apply=False, move=()):
             conn.execute("INSERT INTO barcodes (barcode, product_id) VALUES "
                          + ", ".join(["(?, ?)"] * len(chunk)),
                          [v for r in chunk for v in (r["barcode"], pid[r["code"].lower()])])
-        for r in chosen:   # only the barcodes the user ticked to move
+        for r in chosen:   # only the barcodes the user selected to move
             conn.execute("UPDATE barcodes SET product_id = ? WHERE lower(barcode) = lower(?)",
                          (pid[r["code"].lower()], r["barcode"]))
         moved = len(chosen)

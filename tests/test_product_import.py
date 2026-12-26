@@ -153,3 +153,18 @@ def test_all_brands_together_are_all_listed(client):
         db.upsert_products(c, [(f"X{i}", "Tap", "Jaquar") for i in range(n)])
     c.close()
     assert len(products(client)) == n
+
+
+def test_whole_brand_is_deleted_but_products_in_use_stay(client):
+    master(client)
+    kohler = {k for k, v in products(client).items()}
+    assert send(client, HEAD + "".join(line(f"C{i:05}", f"Tap {i}") for i in range(2000)), apply=True).status_code == 200
+    ids = {p["code"]: p["id"] for p in client.get("/api/products?limit=50000").json if p["brand"] == "Cera"}
+    move(client, "IN", "2026-12-20", [{"product_id": ids["C00007"], "qty": 5}])
+    for i in (3, 1999):
+        assert client.post("/api/barcodes", json={"barcode": f"BOX{i}", "product_id": ids[f"C{i:05}"]}).status_code == 200
+    r = client.post("/api/products/delete", json={"ids": list(ids.values()) + [999999]})
+    assert len(r.json["deleted"]) == 1999 and r.json["skipped"] == ["C00007"]
+    assert set(products(client)) == kohler | {"C00007"}
+    assert client.get(f"/api/products/{ids['C00007']}").json["balance"] == 5
+    assert client.get("/api/barcodes").json == []

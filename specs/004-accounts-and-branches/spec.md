@@ -37,7 +37,7 @@ One login shared by many people that can only look at products and stock.
 
 1. **Given** an admin, **When** they remove a user, **Then** that user is signed out
    everywhere and the entries they made stay.
-2. **Given** ticked entries in Movement History, **When** deleting them would leave
+2. **Given** selected entries in Movement History, **When** deleting them would leave
    stock below zero, **Then** nothing is deleted and the products are named.
 3. **Given** a product with entries or reservations, **Then** it cannot be deleted.
 4. **Given** staff, **Then** they cannot delete entries, counts, products or users.
