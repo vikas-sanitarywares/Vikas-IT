@@ -3,10 +3,13 @@ import sqlite3
 
 import pytest
 
+from inventory import db
 from inventory.app import create_app
 
 PW = "admin-test-pass"
 STAFF_PW = "staff-test-pass"
+
+AT = {"place": "Kochi", "kind": "store"}
 
 
 @pytest.fixture
@@ -172,10 +175,10 @@ def test_admin_adds_renames_and_removes_branches(app, admin):
     r = admin.get("/api/branches").json
     assert [(b["name"], b["is_default"]) for b in r] == [("Kakkanad", True), ("Ernakulam", False)]
     # Add a third branch: it works like the others straight away.
-    assert admin.post("/api/branches", json={"name": "  Aluva  "}).status_code == 201
+    assert admin.post("/api/branches", json={"name": "  Aluva  ", **AT}).status_code == 201
     assert admin.get("/api/config").json["branches"] == ["Kakkanad", "Ernakulam", "Aluva"]
-    assert admin.post("/api/branches", json={"name": "aluva"}).status_code == 400   # already there
-    assert admin.post("/api/branches", json={"name": ""}).status_code == 400
+    assert admin.post("/api/branches", json={"name": "aluva", **AT}).status_code == 400   # already there
+    assert admin.post("/api/branches", json={"name": "", **AT}).status_code == 400
     a = staff(app, admin, "anu", "Aluva")
     assert move(a, "IN", 4).status_code == 201
     assert balance(admin, **{"X-Branch": "Aluva"}) == 4
@@ -191,7 +194,7 @@ def test_admin_adds_renames_and_removes_branches(app, admin):
     # A branch with entries or staff can't be removed; an empty one can.
     r = admin.delete(f"/api/branches/{bid}")
     assert r.status_code == 400 and "1 stock entries" in r.json["error"]
-    assert admin.post("/api/branches", json={"name": "Temp"}).status_code == 201
+    assert admin.post("/api/branches", json={"name": "Temp", **AT}).status_code == 201
     tid = [b["id"] for b in admin.get("/api/branches").json if b["name"] == "Temp"][0]
     assert admin.delete(f"/api/branches/{tid}").status_code == 200
     assert "Temp" not in admin.get("/api/config").json["branches"]
@@ -207,6 +210,59 @@ def test_renaming_the_default_branch_keeps_unlabelled_entries(admin, tmp_path):
     assert admin.patch(f"/api/branches/{kid}", json={"name": "Kakkanad Main"}).status_code == 200
     assert balance(admin, **{"X-Branch": "Kakkanad Main"}) == 9
     assert db.execute("SELECT branch FROM movements").fetchone()[0] == ""   # the old row is untouched
+
+
+def test_branches_have_a_place_and_a_type(app, admin, tmp_path):
+    def rows():
+        return {b["name"]: (b["place"], b["kind"], b["id"]) for b in admin.get("/api/branches").json}
+
+    add = lambda **b: admin.post("/api/branches", json=b)  # noqa: E731
+    assert add(name="Aluva").status_code == 400
+    assert add(name="Aluva", place="Aluva").status_code == 400
+    assert add(name="Aluva", place=" ", kind="store").status_code == 400
+    assert add(name="Aluva", place="Aluva", kind="shop").status_code == 400
+    assert "Aluva" not in rows()
+    assert add(name="Aluva Godown", place="  aluva ", kind="warehouse").status_code == 201
+    assert add(name="Aluva Shop", place="ALUVA", kind="store").status_code == 201
+    assert rows()["Aluva Shop"][:2] == ("aluva", "store")            # joins the place already there
+    bid = rows()["Aluva Shop"][2]
+    k = staff(app, admin, "anu", "Aluva Shop")
+    assert move(k, "IN", 4).status_code == 201
+    url = f"/api/branches/{bid}"
+    r = admin.patch(url, json={"name": "Aluva Shop", "place": "Kochi", "kind": "warehouse"})
+    assert r.status_code == 200 and r.json["relabelled"] == 0
+    assert rows()["Aluva Shop"][:2] == ("Kochi", "warehouse") and balance(k) == 4
+    assert admin.patch(url, json={"kind": "other"}).status_code == 400
+    # A new name that is taken changes nothing at all.
+    assert admin.patch(url, json={"name": "Aluva Godown", "place": "Thrissur"}).status_code == 400
+    assert rows()["Aluva Shop"][0] == "Kochi"
+    assert admin.patch(url, json={"name": "Aluva Main"}).status_code == 200
+    assert rows()["Aluva Main"][:2] == ("Kochi", "warehouse") and balance(k) == 4
+    assert admin.get("/api/auth/status").json["branch_details"]["Aluva Main"] == {"place": "Kochi", "kind": "warehouse"}
+    assert k.get("/api/auth/status").json["branch_details"] == {}
+    assert k.patch(url, json={"kind": "store"}).status_code == 403
+    assert admin.delete(f"/api/branches/{rows()['Aluva Godown'][2]}").status_code == 200
+
+
+def test_known_branches_get_their_place_once(admin):
+    ids = [b["id"] for b in admin.get("/api/branches").json]
+    c = db.connect(admin.application.config["DB_PATH"])
+    with db.tx(c):
+        c.execute("DELETE FROM branch_details")
+        c.execute("UPDATE branches SET name = 'KKD - CP STORE' WHERE id = ?", (ids[0],))
+        c.execute("UPDATE branches SET name = 'EKM - HO' WHERE id = ?", (ids[1],))
+        for n in ("EKM - KASBA", "THAMMANAM", "KKD - GODOWN", "Somewhere"):
+            c.execute("INSERT INTO branches (name, is_default) VALUES (?, 0)", (n,))
+    db.fill_branch_details(c)
+    got = {b["name"]: (b["place"], b["kind"]) for b in admin.get("/api/branches").json}
+    assert got == {"KKD - CP STORE": ("Kakkanad", "store"), "KKD - GODOWN": ("Kakkanad", "warehouse"),
+                   "EKM - HO": ("Ernakulam", "store"), "EKM - KASBA": ("Ernakulam", "store"),
+                   "THAMMANAM": ("Ernakulam", "store"), "Somewhere": ("", "")}
+    # Changed by the admin: starting again leaves it alone.
+    assert admin.patch(f"/api/branches/{ids[1]}", json={"kind": "warehouse"}).status_code == 200
+    db.fill_branch_details(c)
+    c.close()
+    assert {b["name"]: b["kind"] for b in admin.get("/api/branches").json}["EKM - HO"] == "warehouse"
 
 
 def test_only_admins_manage_branches(app, admin):
@@ -225,7 +281,7 @@ def test_five_branches_with_one_products_stock_in_each(app, admin):
     assert admin.patch(f"/api/branches/{old['Kakkanad']}", json={"name": "KKD - CP STORE"}).status_code == 200
     assert admin.patch(f"/api/branches/{old['Ernakulam']}", json={"name": "EKM - HO"}).status_code == 200
     for n in ("EKM - KASBA", "THAMMANAM", "KKD - GODOWN"):
-        assert admin.post("/api/branches", json={"name": n}).status_code == 201
+        assert admin.post("/api/branches", json={"name": n, **AT}).status_code == 201
     for n, qty in (("EKM - HO", 5), ("EKM - KASBA", 5), ("THAMMANAM", 2), ("KKD - GODOWN", 9)):
         move(staff(app, admin, n.split()[-1].lower() + "user", n), "IN", qty)
     g = app.test_client()

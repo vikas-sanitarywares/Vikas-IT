@@ -62,6 +62,14 @@ CREATE TABLE IF NOT EXISTS branches (
     created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- Where each branch is and what it is, for grouping the branch lists. Kept apart
+-- from the branches table; a branch without a row here simply has no place set.
+CREATE TABLE IF NOT EXISTS branch_details (
+    branch_id  INTEGER PRIMARY KEY REFERENCES branches(id),
+    place      TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('warehouse','store'))
+);
+
 -- Stock counts (see counts.py). Product code and name are copied into the items
 -- so the history stays readable even if the product is later deleted.
 CREATE TABLE IF NOT EXISTS stock_takings (
@@ -205,6 +213,13 @@ DEFAULT_BRANCH = os.environ.get("DEFAULT_BRANCH", "Kakkanad")
 BRANCHES = [b.strip() for b in os.environ.get("BRANCHES", f"{DEFAULT_BRANCH},Ernakulam").split(",") if b.strip()]
 _SEED = (DEFAULT_BRANCH, list(BRANCHES))
 MAX_BRANCH_NAME = 40
+KINDS = ("warehouse", "store")
+BRANCH_DETAILS = {}   # name -> {place, kind}; loaded together with BRANCHES
+# The shop's own branches, filled in once at start-up where nothing is set yet.
+_KNOWN = {"kkd - godown": ("Kakkanad", "warehouse"), "kkd - cp store": ("Kakkanad", "store"),
+          "ekm - kasba": ("Ernakulam", "store"), "thammanam": ("Ernakulam", "store"),
+          "ekm - ho": ("Ernakulam", "store"),
+          "kakkanad": ("Kakkanad", "store"), "ernakulam": ("Ernakulam", "store")}
 
 
 def seed_branches(conn):
@@ -218,12 +233,25 @@ def seed_branches(conn):
                          (name, 1 if name == default else 0))
 
 
+def fill_branch_details(conn):
+    """Give the known branches their place and type. What an admin has set is never changed."""
+    rows = conn.execute("SELECT b.id, b.name FROM branches b LEFT JOIN branch_details d ON d.branch_id = b.id "
+                        "WHERE d.branch_id IS NULL").fetchall()
+    todo = [(r["id"], *_KNOWN[r["name"].lower()]) for r in rows if r["name"].lower() in _KNOWN]
+    if todo:
+        with tx(conn):
+            for t in todo:
+                conn.execute("INSERT INTO branch_details (branch_id, place, kind) VALUES (?,?,?) ON CONFLICT DO NOTHING", t)
+
+
 def load_branches(conn):
-    global DEFAULT_BRANCH, BRANCHES
-    rows = conn.execute("SELECT name, is_default FROM branches ORDER BY is_default DESC, id").fetchall()
+    global DEFAULT_BRANCH, BRANCHES, BRANCH_DETAILS
+    rows = conn.execute("SELECT b.name, b.is_default, d.place, d.kind FROM branches b "
+                        "LEFT JOIN branch_details d ON d.branch_id = b.id ORDER BY b.is_default DESC, b.id").fetchall()
     if rows:
         BRANCHES = [r["name"] for r in rows]
         DEFAULT_BRANCH = rows[0]["name"]
+        BRANCH_DETAILS = {r["name"]: {"place": r["place"] or "", "kind": r["kind"] or ""} for r in rows}
 
 
 def _branch_counts(conn, name, is_default):
@@ -239,9 +267,11 @@ def _branch_counts(conn, name, is_default):
 
 def list_branches(conn):
     out = []
-    for r in conn.execute("SELECT * FROM branches ORDER BY is_default DESC, id").fetchall():
+    for r in conn.execute("SELECT b.*, d.place, d.kind FROM branches b LEFT JOIN branch_details d ON d.branch_id = b.id "
+                          "ORDER BY b.is_default DESC, b.id").fetchall():
         entries, staff = _branch_counts(conn, r["name"], r["is_default"])
         out.append({"id": r["id"], "name": r["name"], "is_default": bool(r["is_default"]),
+                    "place": r["place"] or "", "kind": r["kind"] or "",
                     "entries": entries, "staff": staff, "created_at": r["created_at"]})
     return out
 
@@ -260,10 +290,43 @@ def _clean_branch_name(conn, name, except_id=None):
     return name
 
 
-def add_branch(conn, name):
+def _clean_details(conn, place, kind, except_id=None):
+    place = " ".join(str(place or "").split())
+    if not place:
+        raise ValueError("Choose the place, such as Kakkanad")
+    if len(place) > MAX_BRANCH_NAME:
+        raise ValueError(f"Keep the place under {MAX_BRANCH_NAME} characters")
+    if kind not in KINDS:
+        raise ValueError("Choose Warehouse or Store")
+    # "kakkanad" joins the existing Kakkanad.
+    same = conn.execute("SELECT place FROM branch_details WHERE lower(place) = lower(?) AND branch_id <> ?",
+                        (place, except_id or 0)).fetchone()
+    return (same["place"] if same else place), kind
+
+
+def add_branch(conn, name, place, kind):
     name = _clean_branch_name(conn, name)
-    conn.execute("INSERT INTO branches (name, is_default) VALUES (?, 0)", (name,))
+    place, kind = _clean_details(conn, place, kind)
+    bid = conn.execute("INSERT INTO branches (name, is_default) VALUES (?, 0)", (name,)).lastrowid
+    conn.execute("INSERT INTO branch_details (branch_id, place, kind) VALUES (?,?,?)", (bid, place, kind))
     return name
+
+
+def update_branch(conn, branch_id, values):
+    """Change a branch's name, place or type: whichever are given.
+    Returns (old name, new name, entries relabelled)."""
+    row = conn.execute("SELECT b.name, d.place, d.kind FROM branches b LEFT JOIN branch_details d ON d.branch_id = b.id "
+                       "WHERE b.id = ?", (branch_id,)).fetchone()
+    if row is None:
+        raise ValueError("Branch not found")
+    if "place" in values or "kind" in values:
+        place, kind = _clean_details(conn, values.get("place", row["place"]), values.get("kind", row["kind"]), branch_id)
+        conn.execute("INSERT INTO branch_details (branch_id, place, kind) VALUES (?,?,?) "
+                     "ON CONFLICT (branch_id) DO UPDATE SET place = excluded.place, kind = excluded.kind",
+                     (branch_id, place, kind))
+        if values.get("name", row["name"]) == row["name"]:
+            return row["name"], row["name"], 0
+    return rename_branch(conn, branch_id, values.get("name"))
 
 
 def rename_branch(conn, branch_id, name):
@@ -299,6 +362,7 @@ def delete_branch(conn, branch_id):
     if conn.execute("SELECT COUNT(*) FROM reservations WHERE lower(branch) = lower(?)", (row["name"],)).fetchone()[0]:
         raise ValueError(f"{row['name']} has stock reservations, so it can't be removed")
     conn.execute("DELETE FROM stock_takings WHERE lower(branch) = lower(?)", (row["name"],))
+    conn.execute("DELETE FROM branch_details WHERE branch_id = ?", (branch_id,))
     conn.execute("DELETE FROM branches WHERE id = ?", (branch_id,))
     return row["name"]
 

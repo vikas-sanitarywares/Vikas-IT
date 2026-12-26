@@ -401,6 +401,7 @@ def register(app, conn, shop="", place=""):
         row = session_for(c, request.cookies.get(COOKIE))
         return jsonify(shop=shop, place=place, setup_needed=user_count(c) == 0,
                        branches=db.BRANCHES, setup_code_required=bool(setup_code),
+                       branch_details=db.BRANCH_DETAILS if row and row["role"] in ("admin", "viewer") else {},
                        user=me(row) if row else None,
                        idle_hours=IDLE.total_seconds() / 3600)
 

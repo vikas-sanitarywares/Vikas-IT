@@ -24,7 +24,7 @@ To use it from other PCs on the shop network, start it with `$env:HOST="0.0.0.0"
 
 The left menu has three groups.
 
-- **Overview**: number of products, units in stock, units received and issued today. Also quick **Receive / Issue** buttons, a box to look up any product (scan or type), and the latest movements.
+- **Overview**: number of products, units in stock, units reserved, and units received and issued today. **Reservations ending soon** lists the next reservations to end: red ends today, amber has 1 or 2 days left, green has more. Admins also get a **GST comparison** card with the last saved result. Also quick **Receive / Issue** buttons, a box to look up any product (scan or type), and the latest movements.
 - **Inventory**: every product with its brand, available stock and status. Search, scan, filter by brand or stock, sort any column, and show the Opening / Stock in / Stock out columns from **Columns**. Click a product to open it.
 - **Product page**: *Opening + In − Out = Available*, and the product's **stock ledger**.
   - Choose **From / To** dates or a quick range. Dates only filter what you see.
@@ -73,7 +73,7 @@ Users and sessions live in two extra tables (`users`, `sessions`) in the same da
 
 ## Branches
 
-Each branch keeps its own stock, with the same screens and rules. Admins add, rename and remove branches in **Settings → Branches**.
+Each branch keeps its own stock, with the same screens and rules. Admins add, edit and remove branches in **Settings → Branches**. Each branch has a place (such as Kakkanad) and is a **warehouse** or a **store**; the branch lists are grouped by place.
 
 - **Shared by all branches:** the product list (Stock Master) and barcode links.
 - **Separate for each branch:** opening stock, Stock In, Stock Out, balances, ledgers, Movement History, the Overview and "Waiting for stock in". Stock Out can only take what is in stock **at that branch**.

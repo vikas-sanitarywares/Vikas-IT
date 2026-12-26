@@ -23,7 +23,7 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 11
+API_VERSION = 12
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
@@ -53,6 +53,7 @@ def create_app(db_path=None):
     c0 = db.migrate(app.config["DB_PATH"])
     auth.migrate(c0)
     db.seed_branches(c0)
+    db.fill_branch_details(c0)
     reservations.backfill(c0)
     if getattr(c0, "is_pg", False):
         kept.conn = c0   # reuse the start-up connection for the first request
@@ -129,9 +130,11 @@ def create_app(db_path=None):
     def summary():
         today = dt.date.today().isoformat()
         b = branch()
+        held = reservations.reserved_totals(conn(), b)
         return jsonify(products=db.count_products(conn()), today=today, branch=b or "",
                        moved_today=db.today_totals(conn(), today, b),
                        stock=db.units_in_stock(conn(), b),
+                       reserved={"units": sum(held.values()), "products": len(held)},
                        recent=db.list_movements(conn(), limit=int(request.args.get("limit", 8)), branch=b)["rows"],
                        waiting=db.waiting_for_stock_in(conn(), b))
 
@@ -553,16 +556,16 @@ def create_app(db_path=None):
 
     @app.post("/api/branches")
     def add_branch():
-        c = conn()
+        c, b = conn(), body()
         with db.tx(c):
-            name = db.add_branch(c, body().get("name"))
+            name = db.add_branch(c, b.get("name"), b.get("place"), b.get("kind"))
         return jsonify(name=name), 201
 
     @app.patch("/api/branches/<int:bid>")
-    def rename_branch(bid):
+    def update_branch(bid):
         c = conn()
         with db.tx(c):
-            old, new, n = db.rename_branch(c, bid, body().get("name"))
+            old, new, n = db.update_branch(c, bid, body())
         return jsonify(old=old, name=new, relabelled=n)
 
     @app.delete("/api/branches/<int:bid>")

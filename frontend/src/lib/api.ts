@@ -2,7 +2,7 @@
 import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 11;
+export const EXPECTED_API_VERSION = 12;
 
 export type Direction = "IN" | "OUT";
 /** RESERVED / RELEASED appear in Movement History only: they move no stock. */
@@ -104,6 +104,8 @@ export interface Summary {
   today: string;
   moved_today: { in: number; out: number };
   stock: { units: number; products: number };
+  /** Units held for customers, and of how many products. */
+  reserved: { units: number; products: number };
   recent: Movement[];
   waiting?: Waiting[];
 }
@@ -178,6 +180,8 @@ export interface AuthStatus {
   /** The website asks for its setup code before the first admin is created. */
   setup_code_required?: boolean;
   branches: string[];
+  /** Place and type by branch name; empty for staff, who see one branch. */
+  branch_details?: Record<string, BranchPlace>;
   user: Me | null;
   idle_hours: number;
 }
@@ -208,7 +212,11 @@ export interface UserRow {
   created_at: string;
 }
 
-export interface BranchRow {
+export type BranchKind = "warehouse" | "store";
+/** "" = not set yet. */
+export interface BranchPlace { place: string; kind: BranchKind | "" }
+
+export interface BranchRow extends BranchPlace {
   id: number;
   name: string;
   /** Entries saved without a branch belong to this one. */
@@ -217,6 +225,8 @@ export interface BranchRow {
   staff: number;
   created_at: string;
 }
+
+export interface BranchInput { name: string; place: string; kind: BranchKind }
 
 /** Fired when the server says the session has ended; the sign-in screen listens for it. */
 export const SIGNED_OUT_EVENT = "stock-register:signed-out";
@@ -421,9 +431,9 @@ export const api = {
   endSession: (id: number) => request<{ ok: true }>(`/api/auth/sessions/${id}`, { method: "DELETE" }),
   endOtherSessions: () => request<{ ok: true }>("/api/auth/sessions/end-others", { method: "POST" }),
   branchList: () => request<BranchRow[]>("/api/branches"),
-  addBranch: (name: string) => request<{ name: string }>("/api/branches", json("POST", { name })),
-  renameBranch: (id: number, name: string) =>
-    request<{ old: string; name: string; relabelled: number }>(`/api/branches/${id}`, json("PATCH", { name })),
+  addBranch: (b: BranchInput) => request<{ name: string }>("/api/branches", json("POST", b)),
+  updateBranch: (id: number, b: BranchInput) =>
+    request<{ old: string; name: string; relabelled: number }>(`/api/branches/${id}`, json("PATCH", b)),
   deleteBranch: (id: number) => request<{ removed: string }>(`/api/branches/${id}`, { method: "DELETE" }),
   users: () => request<UserRow[]>("/api/users"),
   addUser: (body: { username: string; name: string; password: string; role: Role; branch: string }) =>

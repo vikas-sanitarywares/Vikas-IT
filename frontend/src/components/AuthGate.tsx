@@ -2,7 +2,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, LockKeyhole, ShieldCheck } from "lucide-react";
-import { api, SIGNED_OUT_EVENT, type Me } from "@/lib/api";
+import { api, SIGNED_OUT_EVENT, type BranchPlace, type Me } from "@/lib/api";
 import { useMovementStore } from "@/lib/movement";
 import { BAD_BRANCH_EVENT, useBranchStore } from "@/lib/branch";
 import { Button } from "./ui/button";
@@ -19,6 +19,8 @@ interface AuthValue {
    *  Admin: the one picked in the sidebar, or "" for all branches (view only). */
   branch: string;
   branches: string[];
+  /** The same branches with their place and type, for lists grouped by place. */
+  branchPlaces: (BranchPlace & { name: string })[];
   /** Admin only: work in another branch ("" = all branches). */
   switchBranch: (b: string) => void;
   signOut: () => Promise<void>;
@@ -89,6 +91,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       isAccounts: me.role === "accounts",
       branch,
       branches,
+      branchPlaces: branches.map((name) => ({ name, ...(status.data?.branch_details?.[name] ?? { place: "", kind: "" as const }) })),
       switchBranch: (b: string) => {
         if (me.role === "staff" || me.role === "accounts" || (me.role === "viewer" && me.branch)) return;
         setChosen(b);

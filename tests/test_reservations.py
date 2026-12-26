@@ -149,7 +149,7 @@ def test_date_passed_keeps_holding_until_staff_decide(client):
 
 def test_branches_staff_and_viewers(client):
     a = setup(client)
-    client.post("/api/branches", json={"name": "Kaloor"})
+    client.post("/api/branches", json={"name": "Kaloor", "place": "Kochi", "kind": "store"})
     reserve(client, [(a, 4)])
     rid = rows(client)[0]["id"]
     for u, role, br in (("other", "staff", "Kaloor"), ("mine", "staff", "Kakkanad"), ("look", "viewer", "")):
@@ -175,6 +175,26 @@ def test_branches_staff_and_viewers(client):
     assert client.patch(f"/api/branches/{b['id']}", json={"name": "KKD"}).status_code == 200
     assert rows(client)[0]["branch"] == "KKD"
     assert client.post("/api/products/delete", json={"ids": [a]}).json["deleted"] == []
+
+
+def test_overview_counts_reserved_stock(client):
+    a = setup(client)
+    held = lambda: client.get("/api/summary").json["reserved"]  # noqa: E731
+    assert held() == {"units": 0, "products": 0}
+    reserve(client, [(a, 3)])
+    reserve(client, [(a, 2)], customer="Binu")
+    assert held() == {"units": 5, "products": 1}
+    client.environ_base["HTTP_X_BRANCH"] = "Ernakulam"
+    assert held() == {"units": 0, "products": 0}               # another branch
+    client.environ_base.pop("HTTP_X_BRANCH")
+    assert held() == {"units": 5, "products": 1}               # all branches
+    client.environ_base["HTTP_X_BRANCH"] = "Kakkanad"
+    first, second = [r["id"] for r in rows(client)]
+    assert client.post(f"/api/reservations/{first}/cancel").status_code == 200
+    no = next(r["no"] for r in rows(client) if r["id"] == second)
+    assert move(client, "OUT", D, [{"product_id": a, "qty": 1}], reservation=no).status_code == 201
+    assert held() == {"units": 2, "products": 1}               # one collected, two released
+    assert held()["units"] == sum(r["remaining"] for r in rows(client, state="open"))
 
 
 def test_report_and_suggestions(client):

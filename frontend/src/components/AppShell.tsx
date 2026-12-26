@@ -6,8 +6,10 @@ import { useConfig, useReservations } from "@/lib/queries";
 import { EXPECTED_API_VERSION } from "@/lib/api";
 import { useMovementStore } from "@/lib/movement";
 import { Button } from "./ui/button";
+import { byPlace, KIND_LABEL } from "@/lib/branch";
+import { BranchIcon } from "./BranchIcon";
 import { useAuth } from "./AuthGate";
-import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/overlays";
+import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/overlays";
 
 const NAV = [
   { title: "Main", items: [
@@ -87,7 +89,7 @@ function Sidebar() {
 
 /** Which branch the screens show. Staff see their own branch, fixed; an admin can switch. */
 function BranchSwitch() {
-  const { me, isAdmin, isViewer, branch, branches, switchBranch } = useAuth();
+  const { me, isAdmin, isViewer, branch, branchPlaces, switchBranch } = useAuth();
   const pending = useMovementStore((s) => s.drafts.IN.lines.length + s.drafts.OUT.lines.length);
   const [ask, setAsk] = React.useState<string | null>(null);
   const label = branch || "All branches";
@@ -115,12 +117,20 @@ function BranchSwitch() {
             <ChevronsUpDown className="size-3.5 text-slate-400" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-[208px]">
+        <DropdownMenuContent align="start" className="w-[250px]">
           <DropdownMenuLabel>{isViewer ? "Show branch" : "Work in branch"}</DropdownMenuLabel>
-          {branches.map((b) => (
-            <DropdownMenuItem key={b} onSelect={() => pick(b)}>
-              <MapPin />{b}{b === branch && <Check className="ml-auto" />}
-            </DropdownMenuItem>
+          {byPlace(branchPlaces).map((g) => (
+            <DropdownMenuGroup key={g.place}>
+              <DropdownMenuLabel><span className="flex items-center gap-1.5 font-semibold text-slate-700"><MapPin className="size-3.5" />{g.title}</span></DropdownMenuLabel>
+              {g.list.map((b) => (
+                <DropdownMenuItem key={b.name} onSelect={() => pick(b.name)} className="pl-6">
+                  <BranchIcon kind={b.kind} />
+                  <span className="min-w-0 truncate">{b.name}</span>
+                  {b.kind && <span className="ml-auto text-[11px] text-slate-500">{KIND_LABEL[b.kind]}</span>}
+                  {b.name === branch && <Check className={b.kind ? "" : "ml-auto"} />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
           ))}
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => pick("")}>

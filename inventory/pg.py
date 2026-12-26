@@ -90,6 +90,14 @@ CREATE TABLE IF NOT EXISTS branches (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_branches_name ON branches (lower(name));
 
+-- Where each branch is and what it is, for grouping the branch lists. Kept apart
+-- from the branches table; a branch without a row here simply has no place set.
+CREATE TABLE IF NOT EXISTS branch_details (
+    branch_id  INTEGER PRIMARY KEY REFERENCES branches(id),
+    place      TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('warehouse','store'))
+);
+
 -- Stock counts (see counts.py). Product code and name are copied into the items
 -- so the history stays readable even if the product is later deleted.
 CREATE TABLE IF NOT EXISTS stock_takings (
@@ -197,7 +205,7 @@ CREATE TABLE IF NOT EXISTS gst_comparisons (
 DO $$ DECLARE t regclass; BEGIN
     FOR t IN SELECT oid FROM pg_class WHERE NOT relrowsecurity AND oid IN
         ('stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass, 'view_only'::regclass,
-         'accounts_only'::regclass, 'gst_comparisons'::regclass,
+         'accounts_only'::regclass, 'gst_comparisons'::regclass, 'branch_details'::regclass,
          'reservations'::regclass, 'reservation_moves'::regclass, 'reservation_log'::regclass) LOOP
         EXECUTE 'ALTER TABLE ' || t || ' ENABLE ROW LEVEL SECURITY';
     END LOOP;

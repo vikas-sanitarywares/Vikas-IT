@@ -13,6 +13,8 @@ number. The rules every spec follows are in
 | [004](004-accounts-and-branches/spec.md) | View only login, user removal, stock per branch, admin clean-up | Implemented |
 | [005](005-gst-input-comparison/spec.md) | GST input comparison and the Accounts login | Implemented |
 | [006](006-gst-comparison-history/spec.md) | Saved history of GST comparisons | Implemented |
+| [007](007-branch-places/spec.md) | Branches grouped by place, each a warehouse or a store | Implemented |
+| [008](008-overview-reservations-gst/spec.md) | Overview: reserved stock, reservations ending soon, GST comparison | Implemented |
 
 001 to 004 were written after the code ("as built"), so they have no plan or task
 list. From 005 on, each folder also holds `plan.md` and `tasks.md`, written before

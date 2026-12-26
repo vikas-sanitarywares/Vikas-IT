@@ -137,6 +137,7 @@ export function Select({ value, onValueChange, options, className, prefix, ariaL
 // ------------------------------------------------------------ DropdownMenu
 export const DropdownMenu = DropdownPrimitive.Root;
 export const DropdownMenuTrigger = DropdownPrimitive.Trigger;
+export const DropdownMenuGroup = DropdownPrimitive.Group;
 
 export function DropdownMenuContent({ className, ...props }: React.ComponentProps<typeof DropdownPrimitive.Content>) {
   return (
