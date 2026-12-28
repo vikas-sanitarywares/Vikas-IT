@@ -224,6 +224,7 @@ A session ends after 12 hours without use, or 7 days.
 | `tests/test_price_lists.py` | Price lists in any format, removing a brand |
 | `tests/test_labels.py` | QR labels, whole and damaged |
 | `tests/test_screens.py` | Rules checked in the source of the screens: pop-ups, search boxes, wording |
+| `tests/test_docs.py` | These documents: every file, table, screen and spec is listed, and links work |
 | `tests/test_pg_connection.py` | Reconnecting to Postgres (Postgres only) |
 
 With `TEST_DATABASE_URL` set, every test **drops all tables** in that database first.

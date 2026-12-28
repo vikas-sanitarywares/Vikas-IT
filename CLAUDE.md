@@ -35,6 +35,19 @@ affected spec if its behaviour changes.
 
 Several features in one message: one spec each, in dependency order.
 
+## Documentation: part of every change
+
+A feature, fix or other change is not done until its documents match it. Before
+reporting it finished, update what applies, in the same commit:
+
+- `README.md`: anything a user sees or does differently, and settings.
+- `docs/architecture.md`: files, screens, tables, roles, deployment, tests, limits.
+- The feature's spec, any older spec whose behaviour changed, and `specs/README.md`.
+
+`tests/test_docs.py` checks files, tables, screens, specs and links. It can't check
+wording, so also read the parts about what changed. Tell the owner which documents
+were updated.
+
 ## Working rules
 
 - Work on `main`. Commit and push only when the owner asks.
