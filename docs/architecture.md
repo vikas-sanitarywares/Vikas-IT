@@ -21,16 +21,35 @@ The scanner works as a keyboard: it types the code and presses Enter. Online, Ve
 serves the screens as files and runs the API as one function (`api/index.py`). On a
 PC, `run.bat` starts the same Flask app, which serves both.
 
+### Folders
+
+```text
+api/index.py        Vercel's entry point; starts the same Flask app
+inventory/          server (Python); inventory/web holds the built screens
+frontend/           source of the screens (React, TypeScript)
+tests/              automatic tests
+docs/               this overview
+specs/              one folder per feature: what it does, and how it was planned
+.specify/           Spec Kit: project rules (memory/constitution.md), templates, scripts
+.claude/skills/     Spec Kit steps for Claude Code
+CLAUDE.md           instructions Claude Code follows in this project
+README.md           how to install and use the register
+run.bat             starts the register on a PC
+vercel.json         how Vercel runs it; .vercelignore lists what is not uploaded
+.env.example        settings to copy into .env
+data/, .env         the PC's own data and settings; never committed
+```
+
 ### Server: `inventory/`
 
 | File | Job |
 |---|---|
 | `app.py` | Every stock API route, Excel downloads, start-up |
-| `auth.py` | Sign-in, sessions, users, and the role check before every API request |
+| `auth.py` | Sign-in, sessions, users and their SQLite tables, and the role check before every API request |
 | `db.py` | SQLite tables; products, barcodes, movements, balances, ledger, branches |
 | `pg.py` | Postgres tables, and translation of the SQLite-style SQL |
 | `counts.py` | Stock count: racks, numbering, drafts, history |
-| `reservations.py` | Reserve, change, cancel, collect, reservation log |
+| `reservations.py` | Reserve, change, cancel, collect, delete finished ones, reservation log |
 | `gst.py` | GST comparison: reads two Excel files, pairs the bills, makes the Excel, keeps saved results |
 | `xlsb.py` | Reads the values of an .xlsb workbook, which openpyxl can't open |
 | `importers.py` | Imports: products by brand (any Excel or CSV list with a code and a description), opening stock, old ledgers, barcodes |
@@ -43,14 +62,30 @@ query must work on both.
 
 | Place | Job |
 |---|---|
-| `pages/` | One file per screen (Settings has three) |
+| `pages/` | One file per screen, listed below (Settings has four) |
 | `components/` | Shared parts: menu and page frame, sign-in, product and reservation dialogs |
 | `lib/api.ts` | The only place that calls the server; also the data types |
 | `lib/queries.ts` | Loading and refreshing data (TanStack Query) |
 | `lib/movement.ts` | Fields for each reason; the unconfirmed Stock In / Out lists |
 | `lib/branch.ts` | The branch an admin has chosen, and grouping branches by place |
 | `lib/notify.ts` | The pop-up after every action: `done(title, details)` and `failed(error)`. New actions use these |
+| `lib/slimExcel.ts` | Leaves pictures and linked workbooks out of Excel files over 3 MB before a Settings import |
+| `lib/utils.ts` | Dates, numbers and class names |
 | `lib/qr.ts` | QR labels: found, choose, unknown or repeated read; `useTyped` for searches kept in the page address |
+
+| Address | File in `pages/` | Specs |
+|---|---|---|
+| `/` | `Overview.tsx` | 001, 008 |
+| `/inventory` | `Inventory.tsx` | 001, 009, 011 |
+| `/inventory/:id` | `Product.tsx` | 001, 003 |
+| `/stock-in`, `/stock-out` | `StockMovement.tsx` | 001, 003, 010 |
+| `/reservations` | `Reservations.tsx` | 003, 013 |
+| `/stock-count` | `StockCount.tsx` | 002 |
+| `/stock-count/history` | `CountHistory.tsx` | 002 |
+| `/history` | `History.tsx` | 001, 003, 011 |
+| `/gst` | `GstCompare.tsx` | 005 |
+| `/gst/history` | `GstHistory.tsx` | 006 |
+| `/settings` | `Settings.tsx`, `SettingsUsers.tsx`, `SettingsBranches.tsx`, `SettingsBrands.tsx` | 001, 004, 007, 009, 012 |
 
 After anything that changes stock, a screen calls `useRefreshStock()`.
 
@@ -107,14 +142,15 @@ erDiagram
 - **Deleting a movement** goes through `db.delete_movement()` or
   `db.delete_movements()`, which also undo its link to a count or reservation.
 - **Reservation rows in Movement History** have negative ids. They are not movements
-  and stay out of totals and the ledger.
+  and stay out of totals and the ledger. They go only with their reservation, through
+  `reservations.delete()`, which never touches `movements`.
 - **View only and Accounts users** are a `staff` row in `users` plus a row in
   `view_only` or `accounts_only`, so the original table did not change. Read roles
   with `ROLE_MARKS` and `with_role()`, never from `users.role` alone.
 
 ### Adding a table
 
-1. Add it to `SCHEMA` in both `db.py` and `pg.py`, with `CREATE TABLE IF NOT EXISTS`.
+1. Add it to `SCHEMA` in both `db.py` (sign-in tables: `auth.py`) and `pg.py`, with `CREATE TABLE IF NOT EXISTS`.
 2. In `pg.py`, add it to the row level security list, and to `ID_TABLES` if it has an
    `id`.
 3. If it holds a branch name, add it to the branch rename and delete functions.
@@ -184,13 +220,18 @@ A session ends after 12 hours without use, or 7 days.
 | `tests/test_branches.py` | Branch separation, roles, counts by rack, deleting |
 | `tests/test_gst.py` | GST comparison, and what an accounts login may reach |
 | `tests/test_reservations.py` | Reservations, report, history |
+| `tests/test_product_import.py` | Product import by brand, the brand list, deleting a brand's products |
+| `tests/test_price_lists.py` | Price lists in any format, removing a brand |
+| `tests/test_labels.py` | QR labels, whole and damaged |
+| `tests/test_screens.py` | Rules checked in the source of the screens: pop-ups, search boxes, wording |
 | `tests/test_pg_connection.py` | Reconnecting to Postgres (Postgres only) |
 
 With `TEST_DATABASE_URL` set, every test **drops all tables** in that database first.
-There are no automatic tests for the screens; they are checked in a browser on a copy.
+No automatic test opens the screens; they are checked in a browser on a copy.
 
 ## Known limits
 
-- Excel uploads must be under 4.5 MB online.
+- Uploads must be under 4.5 MB online. Settings imports first drop the pictures from
+  files over 3 MB, so a larger price list can still fit.
 - The app has no backup feature of its own. Online data depends on the Supabase plan's
   backups; on a PC, copy `data/inventory.db`.

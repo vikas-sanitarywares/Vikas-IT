@@ -69,7 +69,7 @@ A barcode that isn't a product code (e.g. one printed on the box) asks once whic
 - **Forgotten password:** an admin resets it in Settings → Users.
 - **Security:** passwords are stored only as salted hashes. The session cookie can't be read by page scripts, and only a hash of it is stored. After 5 wrong passwords, that username must wait a minute.
 
-Users and sessions live in two extra tables (`users`, `sessions`) in the same database file. The stock tables are unchanged.
+Users and sessions live in their own tables (`users`, `sessions`, `view_only`, `accounts_only`) in the same database. The stock tables are unchanged.
 
 ## Branches
 
@@ -162,7 +162,7 @@ The register can run as a website. The database is in **Supabase** (Postgres) an
 
 Later changes deploy automatically when pushed to `main`. Before pushing changes to the screens, build them (`npm run build` in `frontend`); the built files in `inventory/web` are what Vercel serves.
 
-Notes: the server uses India time (`APP_TIMEZONE`, default Asia/Kolkata), also on Vercel. Excel uploads must be under 4.5 MB on Vercel.
+Notes: the server uses India time (`APP_TIMEZONE`, default Asia/Kolkata), also on Vercel. Uploads must be under 4.5 MB on Vercel; product and other Settings imports first leave the pictures out of Excel files over 3 MB, so larger price lists can still fit.
 
 ## How features are built
 
