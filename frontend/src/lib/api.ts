@@ -3,7 +3,7 @@ import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 import { slimExcel } from "./slimExcel";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 15;
+export const EXPECTED_API_VERSION = 16;
 
 export type Direction = "IN" | "OUT";
 /** RESERVED / RELEASED appear in Movement History only: they move no stock. */
@@ -394,6 +394,8 @@ export const api = {
     request<{ no: number }>("/api/reservations", json("POST", body)),
   editReservation: (id: number, body: Partial<Pick<Reservation, "qty" | "reserved_until" | "customer" | "executive" | "remarks">>) =>
     request<{ ok: true }>(`/api/reservations/${id}`, json("PATCH", body)),
+  /** Only finished ones (collected or cancelled) are deleted; `kept` counts those still open. */
+  deleteReservations: (ids: number[]) => request<{ deleted: number; kept: number }>("/api/reservations/delete", json("POST", { ids })),
   cancelReservation: (id: number) => request<{ ok: true }>(`/api/reservations/${id}/cancel`, { method: "POST" }),
   deleteMovement: (id: number) => request<{ ok: true }>(`/api/movements/${id}`, { method: "DELETE" }),
   deleteMovements: (ids: number[]) => request<{ deleted: number; products: number }>("/api/movements/delete", json("POST", { ids })),

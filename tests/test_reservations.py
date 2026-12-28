@@ -257,3 +257,97 @@ def test_reservations_made_before_the_log(client):
     c.close()
     h = client.get("/api/movements?type=RESERVE").json["rows"]
     assert sorted((m["type"], m["qty"]) for m in h) == [("RELEASED", 2), ("RESERVED", 2), ("RESERVED", 4)]
+
+
+def remove(client, ids, **headers):
+    return client.post("/api/reservations/delete", json={"ids": ids}, headers=headers)
+
+
+def test_only_finished_reservations_are_deleted(client):
+    a = setup(client)
+    collected, cancelled, part, open_ = [reserve(client, [(a, n)]).json["no"] for n in (2, 3, 4, 5)]
+    for no, qty in ((collected, 2), (part, 1)):
+        assert move(client, "OUT", D, [{"product_id": a, "qty": qty}], reservation=no).status_code == 201
+    for no in (cancelled, part):
+        assert client.post(f"/api/reservations/{no}/cancel").status_code == 200
+    before = product(client, a)
+    assert (before["balance"], before["reserved"]) == (17, 5)
+    entries = [m["id"] for m in client.get("/api/movements").json["rows"] if m["id"] > 0]
+    r = remove(client, [collected, cancelled, part, open_, 9999])
+    assert r.status_code == 200 and r.json == {"deleted": 3, "kept": 1}
+    assert [x["id"] for x in rows(client)] == [open_]
+    after = product(client, a)
+    assert (after["balance"], after["reserved"]) == (17, 5)
+    history = client.get("/api/movements").json["rows"]
+    assert [m["id"] for m in history if m["id"] > 0] == entries           # the stock entries stay
+    assert [m["qty"] for m in history if m["type"] in ("RESERVED", "RELEASED")] == [5]
+    # Its stock out is deleted later: the pieces come back as free stock.
+    out = next(m["id"] for m in history if m["type"] == "OUT" and m["qty"] == 2)
+    assert client.delete(f"/api/movements/{out}").status_code == 200
+    assert (product(client, a)["balance"], product(client, a)["reserved"]) == (19, 5)
+    # Reservations made afterwards are not mixed up with the deleted ones.
+    no = reserve(client, [(a, 1)]).json["no"]
+    assert no != open_ and [x["qty"] for x in rows(client) if x["no"] == no] == [1]
+    assert remove(client, []).status_code == 400
+
+
+def test_a_reservation_that_opened_again_is_kept(client):
+    a = setup(client)
+    no = reserve(client, [(a, 2)]).json["no"]
+    move(client, "OUT", D, [{"product_id": a, "qty": 2}], reservation=no)
+    assert rows(client)[0]["state"] == "collected"
+    out = next(m["id"] for m in client.get("/api/movements").json["rows"] if m["type"] == "OUT")
+    client.delete(f"/api/movements/{out}")
+    assert remove(client, [no]).json == {"deleted": 0, "kept": 1}
+
+
+def test_deleting_stays_in_the_branch(client):
+    a = setup(client)
+    no = reserve(client, [(a, 2)]).json["no"]
+    client.post(f"/api/reservations/{no}/cancel")
+    assert remove(client, [no], **{"X-Branch": "Ernakulam"}).json == {"deleted": 0, "kept": 0}
+    assert len(rows(client)) == 1
+    assert remove(client, [no]).json == {"deleted": 1, "kept": 0}
+
+
+def test_many_are_deleted_together_or_not_at_all(client, monkeypatch):
+    from inventory import reservations
+    a = setup(client)
+    c = db.connect(client.application.config["DB_PATH"])
+    with db.tx(c):
+        for i in range(0, 2000, 400):
+            c.execute("INSERT INTO reservations (no, branch, product_id, customer, executive, qty, reserved_on, reserved_until, "
+                      "status, created_at, updated_at) VALUES " + ", ".join([f"(?, 'Kakkanad', {a}, 'Old', 'Ravi', 1, ?, ?, 'cancelled', ?, ?)"] * 400),
+                      [v for n in range(400) for v in (i + n + 1, D, D, D, D)])
+    reservations.backfill(c)
+    ids = [r["id"] for r in rows(client)]
+    assert len(ids) == 2000
+    monkeypatch.setattr(db, "BATCH", 1500)
+    real, calls = reservations.TAKEN, []
+
+    class Breaks:   # the second batch fails
+        def __str__(self):
+            calls.append(1)
+            if len(calls) == 2:
+                raise ValueError("stopped")
+            return real
+    monkeypatch.setattr(reservations, "TAKEN", Breaks())
+    assert remove(client, ids).status_code == 400
+    monkeypatch.undo()
+    assert len(rows(client)) == 2000
+    assert remove(client, ids).json == {"deleted": 2000, "kept": 0}
+    assert c.execute("SELECT COUNT(*) FROM reservation_log").fetchone()[0] == 0
+    c.close()
+
+
+def test_only_an_admin_deletes_reservations(client):
+    a = setup(client)
+    no = reserve(client, [(a, 2)]).json["no"]
+    client.post(f"/api/reservations/{no}/cancel")
+    for role, br in (("staff", "Kakkanad"), ("viewer", ""), ("accounts", "")):
+        assert client.post("/api/users", json={"username": role, "name": role, "password": "a-test-pass-1",
+                                               "role": role, "branch": br}).status_code == 201
+        c = client.application.test_client()
+        assert c.post("/api/auth/login", json={"username": role, "password": "a-test-pass-1"}).status_code == 200
+        assert remove(c, [no]).status_code == 403
+    assert len(rows(client)) == 1

@@ -58,7 +58,7 @@ export default function HistoryPage() {
     if (n.has(m.id)) n.delete(m.id); else n.set(m.id, { code: m.code, type: m.type, qty: m.qty });
     return n;
   });
-  // Reservation rows are a log, not stock entries: they can't be selected or deleted.
+  // Reservation rows are a log, not stock entries: they go with their reservation, on the Reservations page.
   const pageRows = (history.data?.rows ?? []).filter((m) => !isReservation(m));
   // The box at the top selects every entry matching the filters, on all pages.
   const [allOf, setAllOf] = React.useState(0);   // how many entries that was
@@ -86,8 +86,9 @@ export default function HistoryPage() {
     try {
       const r = await api.deleteMovements([...picked.keys()]);
       done(r.deleted === 1 ? "Stock entry deleted" : "Stock entries deleted", `${r.deleted} entr${r.deleted === 1 ? "y" : "ies"} of ${r.products} product${r.products === 1 ? "" : "s"}. Stock recalculated.`);
-      setPicked(new Map());
+      setAskDelete(false);   // before the list changes, or the window would say "Delete 0"
       await refresh();
+      setPicked(new Map());
     } catch (e) { failed(e); }
     finally { setDeleting(false); setAskDelete(false); }
   };

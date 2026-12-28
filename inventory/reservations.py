@@ -209,6 +209,28 @@ def cancel(conn, rid, branch, user):
                  (user, _now(), rid))
 
 
+def delete(conn, ids, branch):
+    """Remove finished reservations (collected or cancelled) with their log (admin).
+    Open ones are kept. Stock entries are never touched, so no stock changes."""
+    ids = sorted({int(i) for i in ids})
+    if not ids:
+        raise ValueError("Select at least one reservation")
+    w, args = _where(branch)
+    deleted = kept = 0
+    for i in range(0, len(ids), db.BATCH):
+        chunk = ids[i:i + db.BATCH]
+        rows = conn.execute(f"SELECT r.id, r.status, r.qty, {TAKEN} AS taken FROM reservations r "
+                            f"WHERE r.id IN ({', '.join('?' * len(chunk))}){w}", chunk + args).fetchall()
+        gone = [r["id"] for r in rows if r["status"] == "cancelled" or r["taken"] >= r["qty"]]
+        deleted, kept = deleted + len(gone), kept + len(rows) - len(gone)
+        if gone:
+            marks = f"({', '.join('?' * len(gone))})"
+            conn.execute(f"DELETE FROM reservation_log WHERE reservation_id IN {marks}", gone)
+            conn.execute(f"DELETE FROM reservation_moves WHERE reservation_id IN {marks}", gone)
+            conn.execute(f"DELETE FROM reservations WHERE id IN {marks}", gone)
+    return {"deleted": deleted, "kept": kept}
+
+
 def check_free(conn, items, branch, no=None):
     """Before a stock out: refuse what would use stock held for (other) customers."""
     want = {}

@@ -137,7 +137,7 @@ to one is adding `users.branch` to PC databases older than branches.
 | Add or edit a product, link a barcode | ✓ | ✓ | – |
 | Move or remove a barcode link | ✓ | – | – |
 | Opening stock, Excel imports | ✓ | – | – |
-| Delete entries, counts or products | ✓ | – | – |
+| Delete entries, counts, products or finished reservations | ✓ | – | – |
 | Users and branches | ✓ | – | – |
 | GST comparison and its history | ✓ | – | – |
 

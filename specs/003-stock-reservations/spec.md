@@ -58,7 +58,8 @@ released and handed over.
 1. **Given** a quantity is changed from 10 to 6, **Then** Movement History keeps the
    10 reserved and adds 4 released.
 2. **Given** reservation rows in Movement History, **Then** they are left out of the
-   receipts and issues totals and cannot be deleted.
+   receipts and issues totals and cannot be deleted there. An admin deletes a finished
+   reservation, with its rows, on the Reservations page (see spec 013).
 
 ### Edge Cases
 

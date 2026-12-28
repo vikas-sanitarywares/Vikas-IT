@@ -94,6 +94,7 @@ ADMIN_ONLY = [
     ("PATCH", "/api/users/"), ("DELETE", "/api/users/"), ("GET", "/api/auth/all-sessions"),
     ("GET", "/api/branches"), ("POST", "/api/branches"), ("PATCH", "/api/branches/"),
     ("DELETE", "/api/branches/"), ("POST", "/api/movements/delete"), ("POST", "/api/products/delete"),
+    ("POST", "/api/reservations/delete"),
     ("DELETE", "/api/stock-counts/"), ("POST", "/api/gst/"), ("GET", "/api/gst/"),
     ("DELETE", "/api/gst/"), ("POST", "/api/brands"), ("DELETE", "/api/brands/"), ("GET", "/api/brand-list"),
 ]

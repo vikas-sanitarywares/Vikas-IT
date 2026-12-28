@@ -92,6 +92,8 @@ Every Stock In and Stock Out needs the details for its reason. Confirm stays dis
 
 **Deleting a brand's products** (admin): in Inventory choose the brand, press **Delete all …** and type its name. Products with stock entries or reservations are always kept. The box at the top of the list selects every product in the view; Movement History works the same way for entries.
 
+**Deleting old reservations** (admin): open **Reservations** and choose Collected, Cancelled or All. Select the finished ones, or all with the box at the top, and press **Delete**. They also leave Movement History; stock and stock out entries do not change. A reservation that is still open must be cancelled first.
+
 **Price lists** (admin): Product import takes any Excel (.xlsx, .xlsb) or CSV file with a code column and a description column, such as a company price list; MRP and other columns are ignored. The check shows which columns were read. If the file has several brands, import it once for each brand.
 
 **Brands** (admin): **Settings → Brands** lists every brand with its number of products. Add one there, or remove one that has no products. Kohler, Cera, Jaquar and Artize always stay.

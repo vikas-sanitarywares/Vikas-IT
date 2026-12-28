@@ -1,17 +1,18 @@
 import * as React from "react";
 import { ScanInput } from "@/components/ScanInput";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { BookmarkCheck, Download, Printer, Search } from "lucide-react";
+import { BookmarkCheck, Download, Printer, Search, Trash2 } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthGate";
 import { ProductName } from "@/components/products";
 import { ReservationActions, ReservationState } from "@/components/reservations";
 import { Button } from "@/components/ui/button";
-import { Card, Code, EmptyState, ErrorState, Field, Input, Loading, Segmented } from "@/components/ui/primitives";
+import { ConfirmDialog } from "@/components/ui/overlays";
+import { Card, Checkbox, Code, EmptyState, ErrorState, Field, Input, Loading, Segmented } from "@/components/ui/primitives";
 import { Table, TBody, TD, TFoot, TH, THead, TR } from "@/components/ui/table";
 import { api, type Reservation } from "@/lib/api";
-import { done } from "@/lib/notify";
-import { useConfig, useReservations } from "@/lib/queries";
+import { done, failed } from "@/lib/notify";
+import { useConfig, useRefreshStock, useReservations } from "@/lib/queries";
 import { cn, fmtDate, fmtNum } from "@/lib/utils";
 
 const STATES = [
@@ -19,12 +20,14 @@ const STATES = [
   { value: "collected", label: "Collected" }, { value: "cancelled", label: "Cancelled" }, { value: "", label: "All" },
 ];
 const WORD = { active: "Reserved", overdue: "Date passed", collected: "Collected", cancelled: "Cancelled" };
+const finished = (r: Reservation) => r.state === "collected" || r.state === "cancelled";
+const count = (n: number) => `${fmtNum(n)} reservation${n === 1 ? "" : "s"}`;
 const days = (r: Reservation) => `${r.days} day${r.days === 1 ? "" : "s"}`;
 
 /** Stock Reservation Report: who holds what, until when; also where it is changed. */
 export default function ReservationsPage() {
   const config = useConfig();
-  const { branch } = useAuth();
+  const { branch, isAdmin } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const state = params.has("state") ? params.get("state")! : "open";
@@ -39,6 +42,29 @@ export default function ReservationsPage() {
   const list = useReservations({ state, from, to, q });
   const rows = list.data ?? [];
   const sum = (k: "qty" | "taken" | "remaining") => rows.reduce((n, r) => n + r[k], 0);
+
+  // Admin: select finished reservations and delete them together. The box at the top selects all in this view.
+  const refresh = useRefreshStock();
+  const [ids, setIds] = React.useState<Set<number>>(new Set());
+  const [ask, setAsk] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+  React.useEffect(() => setIds(new Set()), [state, from, to, q, branch]);
+  const free = rows.filter(finished);
+  const picked = free.filter((r) => ids.has(r.id));
+  const allPicked = free.length > 0 && picked.length === free.length;
+  const toggleAll = () => setIds(allPicked ? new Set() : new Set(free.map((r) => r.id)));
+  const toggle = (id: number) => setIds((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
+  const doDelete = async () => {
+    setDeleting(true);
+    try {
+      const r = await api.deleteReservations(picked.map((x) => x.id));
+      done(r.deleted === 1 ? "Reservation deleted" : "Reservations deleted", `${fmtNum(r.deleted)} deleted${r.kept ? `, ${fmtNum(r.kept)} kept because they are open again` : ""}. Stock was not changed.`);
+      setAsk(false);   // before the list changes, or the window would say "Delete 0"
+      await refresh();
+      setIds(new Set());
+    } catch (e) { failed(e); }
+    finally { setDeleting(false); setAsk(false); }
+  };
   const off = !rows.length || badRange;
   const cell = "border border-slate-400 px-1.5 py-0.5";
 
@@ -63,6 +89,12 @@ export default function ReservationsPage() {
             </Button>
           </div>
         </div>
+        {isAdmin && picked.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 rounded-md border border-out-line bg-out-soft px-3 py-2 text-[13px]">
+            <b>{count(picked.length)} selected</b>
+            <Button variant="danger" size="sm" className="ml-auto" onClick={() => setAsk(true)}><Trash2 />Delete {count(picked.length)}</Button>
+          </div>
+        )}
         <Card className="overflow-hidden">
           {badRange ? <ErrorState error="The From date is after the To date." />
             : list.isPending ? <Loading />
@@ -75,13 +107,25 @@ export default function ReservationsPage() {
               <Table wrapperClassName="max-h-[calc(100vh-190px)]">
                 <THead>
                   <tr>
+                    {isAdmin && (
+                      <TH className="w-10">
+                        <Checkbox checked={allPicked ? true : picked.length > 0 ? "indeterminate" : false} disabled={!free.length} onCheckedChange={toggleAll}
+                          aria-label="Select all finished reservations in this view" title="Select all collected or cancelled reservations in this view" />
+                      </TH>
+                    )}
                     <TH>Sales executive</TH><TH>Customer</TH><TH>Reservation period</TH><TH className="w-[26%]">Product</TH>{!branch && <TH>Branch</TH>}
                     <TH align="right">Qty</TH><TH align="right">Collected</TH><TH align="right">Still reserved</TH><TH>Status</TH><TH><span className="sr-only">Actions</span></TH>
                   </tr>
                 </THead>
                 <TBody>
                   {rows.map((r) => (
-                    <TR key={r.id} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/inventory/${r.product_id}`)}>
+                    <TR key={r.id} className={cn("cursor-pointer hover:bg-slate-50", ids.has(r.id) && finished(r) && "bg-out-soft/60")} onClick={() => navigate(`/inventory/${r.product_id}`)}>
+                      {isAdmin && (
+                        <TD onClick={(e) => e.stopPropagation()}>
+                          {finished(r) ? <Checkbox checked={ids.has(r.id)} onCheckedChange={() => toggle(r.id)} aria-label={`Select reservation of ${r.customer}, ${r.code}`} />
+                            : <span title="Still reserved. Cancel it first to delete it."><Checkbox disabled aria-label={`Reservation of ${r.customer}, ${r.code} is still open and can't be deleted`} /></span>}
+                        </TD>
+                      )}
                       <TD>{r.executive}</TD>
                       <TD className="font-medium">{r.customer}{r.remarks && <div className="text-[12px] font-normal text-slate-500">{r.remarks}</div>}</TD>
                       <TD className="whitespace-nowrap tabular">{fmtDate(r.reserved_on)} to<div>{fmtDate(r.reserved_until)} <span className="text-slate-500">({days(r)})</span></div></TD>
@@ -97,7 +141,7 @@ export default function ReservationsPage() {
                 </TBody>
                 <TFoot>
                   <tr>
-                    <TD colSpan={branch ? 4 : 5} className="font-semibold">Total, {fmtNum(new Set(rows.map((r) => r.product_id)).size)} product{new Set(rows.map((r) => r.product_id)).size === 1 ? "" : "s"}</TD>
+                    <TD colSpan={(branch ? 4 : 5) + (isAdmin ? 1 : 0)} className="font-semibold">Total, {fmtNum(new Set(rows.map((r) => r.product_id)).size)} product{new Set(rows.map((r) => r.product_id)).size === 1 ? "" : "s"}</TD>
                     <TD align="right" className="font-bold tabular">{fmtNum(sum("qty"))}</TD>
                     <TD align="right" className="font-bold tabular">{fmtNum(sum("taken"))}</TD>
                     <TD align="right" className="font-bold tabular">{fmtNum(sum("remaining"))}</TD>
@@ -108,6 +152,13 @@ export default function ReservationsPage() {
             )}
         </Card>
       </PageBody>
+      <ConfirmDialog open={ask} onOpenChange={(v) => !deleting && setAsk(v)} tone="danger" title={`Delete ${count(picked.length)}?`}
+        confirmLabel={deleting ? "Deleting…" : `Delete ${fmtNum(picked.length)}`} onConfirm={doDelete} busy={deleting} mustType={picked.length > 25 ? "DELETE" : undefined}>
+        <p>
+          For <b>{[...new Set(picked.map((r) => r.customer))].slice(0, 10).join(", ")}{new Set(picked.map((r) => r.customer)).size > 10 && " and others"}</b>. They are removed from this report and from Movement History. This can't be undone.
+        </p>
+        <p className="mt-2 text-slate-600">Stock does not change: the stock out entries of collected reservations stay in Movement History.</p>
+      </ConfirmDialog>
       <div className="print-only p-2 text-[11px] text-black">
         <div className="mb-2 text-center">
           <div className="text-[15px] font-bold">{config.data?.shop}</div>

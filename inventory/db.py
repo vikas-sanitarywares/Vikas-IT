@@ -201,7 +201,7 @@ SIGNED = "CASE m.type WHEN 'OUT' THEN -m.qty ELSE m.qty END"
 # Was this stock out the collection of a reservation? Needs alias m.
 HANDED = "EXISTS (SELECT 1 FROM reservation_moves t WHERE t.movement_id = m.id) AS handed_over"
 # Movement History also shows stock being reserved and released. Those rows have
-# types of their own and negative ids: they move no stock and can't be deleted.
+# types of their own and negative ids: they move no stock and go only with their reservation.
 HISTORY = """(SELECT id, product_id, date, type, qty, voucher_no, branch, party, note, created_at, '' AS executive
               FROM movements
               UNION ALL

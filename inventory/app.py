@@ -23,7 +23,7 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 15
+API_VERSION = 16
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
@@ -436,6 +436,14 @@ def create_app(db_path=None):
         with db.tx(c):
             reservations.cancel(c, rid, branch(), me())
         return jsonify(ok=True)
+
+    @app.post("/api/reservations/delete")
+    def delete_reservations():
+        """Admin: delete the selected finished reservations. Open ones are kept."""
+        c = conn()
+        with db.tx(c):
+            res = reservations.delete(c, body().get("ids") or [], branch())
+        return jsonify(res)
 
     @app.get("/api/reservations.xlsx")
     def reservations_xlsx():

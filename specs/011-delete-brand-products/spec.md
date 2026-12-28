@@ -20,7 +20,7 @@ shows untick all … there is no select all".
 1. **Given** an admin on Inventory, **When** they click the box at the top of the list, **Then** every
    product matching the search and filters is selected, on all pages; clicking it again clears the selection.
 2. There is no separate link to clear the selection.
-3. Movement History works the same way for stock entries.
+3. Movement History works the same way for stock entries, and Reservations for finished reservations (spec 013).
 4. The app says "select" everywhere, never "tick" or "untick".
 
 ## Requirements
