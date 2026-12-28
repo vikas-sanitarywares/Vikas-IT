@@ -18,6 +18,7 @@ import CountHistoryPage from "./pages/CountHistory";
 import GstComparePage from "./pages/GstCompare";
 import { GstHistoryPage, GstSavedPage } from "./pages/GstHistory";
 import SettingsPage from "./pages/Settings";
+import { watchForUpdates } from "./lib/update";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true, staleTime: 5_000 } },
@@ -47,6 +48,12 @@ const router = createHashRouter([
   },
 ]);
 
+// A published update loads by itself; opening another page is a good moment for it.
+let page = router.state.location.pathname;
+const watch = () => watchForUpdates((opened) => router.subscribe((s) => {
+  if (s.location.pathname !== page) { page = s.location.pathname; opened(); }
+}));
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
@@ -59,3 +66,4 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     </QueryClientProvider>
   </React.StrictMode>,
 );
+setTimeout(watch);   // after the first draw, so its pop-up has a place to show

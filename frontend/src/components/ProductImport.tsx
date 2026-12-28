@@ -115,7 +115,7 @@ function ImportSteps({ onImported }: { onImported?: () => void }) {
             </div>
           </>
         )}
-        {outcome && <Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout>}
+        {outcome && <div data-keep><Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout></div>}
       </div>
   );
 }

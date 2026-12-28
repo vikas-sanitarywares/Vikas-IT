@@ -350,6 +350,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
         }
       />
       <PageBody
+        data-scan data-keep={lines.length ? "" : undefined}
         onMouseDown={(e) => {
           const t = e.target as HTMLElement;
           if (!t.closest("input, textarea, select, button, a, label, [role=radiogroup], [role=dialog], [data-radix-popper-content-wrapper]")) focusScan();

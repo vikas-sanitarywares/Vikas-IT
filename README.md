@@ -134,6 +134,12 @@ The database tables are unchanged. The reason is saved at the start of each move
 
 Environment variables: `SHOP_NAME`, `SHOP_PLACE`, `DEFAULT_BRANCH` (default Kakkanad: where entries without a branch belong), `BRANCHES` (default `Kakkanad,Ernakulam`), `PORT` (5000), `HOST`, `INVENTORY_DB` (database file), `SESSION_IDLE_HOURS` (12), `SESSION_MAX_DAYS` (7), `COOKIE_SECURE=1` (only when served over https), `DATABASE_URL` (Postgres / Supabase), `SETUP_CODE` (needed to create the first admin), `APP_TIMEZONE` (Asia/Kolkata).
 
+## New versions
+
+An open page loads a new version by itself, within about 2 minutes when nobody is using it, or as soon as you come back to the tab or open another page. Stock In, Stock Out and Stock count always wait for 30 quiet seconds, so no scan is missed. You stay signed in on the same page, and a pop-up says the app was updated. If something is unfinished (scanned items, typed text, an open window, selected rows or a chosen file), a blue bar shows instead: finish the work and it loads, or press **Load it now**.
+
+On a PC that runs `run.bat`, also close and restart the app window when the page asks for it.
+
 ## Changing the screens
 
 The screens are a React app in `frontend/`. The built files are in `inventory/web` and are served by the Python app, so running the shop needs only Python. Node.js is needed only to change the screens:

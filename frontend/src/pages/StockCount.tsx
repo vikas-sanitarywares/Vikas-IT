@@ -243,7 +243,7 @@ function StockCount({ branch }: { branch: string }) {
         crumbs={[{ label: "Stock operations" }, { label: "Stock count" }]}
         actions={<Button variant="outline" asChild><Link to="/stock-count/history"><ClipboardList />Count history</Link></Button>}
       />
-      <PageBody>
+      <PageBody data-scan data-keep={lines.length ? "" : undefined}>
         <Callout tone="info" title="Count one rack at a time">
           Each rack you save is numbered: Count 1, Count 2, Count 3 and so on. A product on more than one rack is added up, so until every rack is counted its balance shows only the racks done so far. Earlier entries are not changed.
         </Callout>

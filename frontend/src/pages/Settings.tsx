@@ -163,7 +163,7 @@ function OpeningStock() {
             )}
           </div>
         )}
-        {outcome && <Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout>}
+        {outcome && <div data-keep><Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout></div>}
       </div>
       <ConfirmDialog open={ask} onOpenChange={setAsk} title="Replace the opening stock?" confirmLabel="Replace opening" onConfirm={save} busy={busy}>
         {p && <>Opening stock of <b>{p.code}</b> goes from <b>{p.opening}</b> to <b>{n}</b>. Available changes from {p.balance} to <b>{p.balance + change}</b>.</>}
@@ -219,7 +219,7 @@ function OpeningImport() {
           </Field>
           <Button disabled={!file || busy} onClick={() => setAsk(true)}>{busy ? "Importing…" : "Import opening stock"}</Button>
         </div>
-        {outcome && <Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout>}
+        {outcome && <div data-keep><Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout></div>}
       </div>
       <ConfirmDialog open={ask} onOpenChange={setAsk} title="Replace opening stock from this file?" confirmLabel="Import and replace" onConfirm={run} busy={busy}>
         Opening stock of every product listed in <b>{file?.name}</b> will be replaced, dated {fmtDate(d)}. If any product would go below zero, nothing is changed.
@@ -261,7 +261,7 @@ function LedgerImport() {
       <div className="flex flex-col gap-4 p-4">
         <FilePick file={file} xlsb onFile={(f) => { setFile(f); setOutcome(null); setExisting(null); }} hint="The product is read from the “Product: … [CODE]” line at the top. Balance b/f becomes the opening stock." />
         <div><Button disabled={!file || busy} onClick={() => run(false)}>{busy ? "Importing…" : "Import ledger"}</Button></div>
-        {outcome && <Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout>}
+        {outcome && <div data-keep><Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout></div>}
       </div>
       <ConfirmDialog open={!!existing} onOpenChange={(v) => !v && setExisting(null)} title="Replace this product's entries?" tone="danger" confirmLabel="Delete and replace" onConfirm={() => run(true)} busy={busy}>
         <p>{existing}.</p>
@@ -438,7 +438,7 @@ function BarcodeImport({ onSaved }: { onSaved: () => Promise<unknown> }) {
             </div>
           </>
         )}
-        {outcome && <Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout>}
+        {outcome && <div data-keep><Callout tone={outcome.tone} title={outcome.title}>{outcome.body}</Callout></div>}
       </div>
     </Card>
   );

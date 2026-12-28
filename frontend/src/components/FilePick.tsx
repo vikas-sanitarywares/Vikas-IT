@@ -9,6 +9,7 @@ export function FilePick({ file, onFile, hint, csv, xlsb }: { file: File | null;
   const [drag, setDrag] = React.useState(false);
   return (
     <div
+      data-keep={file ? "" : undefined}
       onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
       onDragLeave={() => setDrag(false)}
       onDrop={(e) => { e.preventDefault(); setDrag(false); onFile(e.dataTransfer.files[0] ?? null); }}

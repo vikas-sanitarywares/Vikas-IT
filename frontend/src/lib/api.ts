@@ -1,4 +1,5 @@
 // Typed access to the Flask API. Every page goes through these functions.
+import { hold } from "./update";
 import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 import { slimExcel } from "./slimExcel";
 
@@ -292,7 +293,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const branch = useBranchStore.getState().branch;
   if (branch) headers.set("X-Branch", branch);
   try {
-    res = await fetch(path, { ...init, headers });
+    const sent = fetch(path, { ...init, headers });
+    // A save must not be cut off when a new version loads.
+    res = await (init.method && init.method !== "GET" ? hold(sent) : sent);
   } catch {
     throw new ApiError("Can't reach the stock register. Check that the app window (run.bat) is still open.", 0);
   }
@@ -341,8 +344,8 @@ const gstForm = ({ official, own, amended }: GstFiles) => {
 };
 
 async function gstBlob(url: string, init?: RequestInit) {
-  const res = await fetch(url, init);
-  if (res.ok) return res.blob();
+  const res = await hold(fetch(url, init));
+  if (res.ok) return hold(res.blob());
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.signed_out) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
   throw new ApiError(String(data.error || `Something went wrong (${res.status})`), res.status, data);

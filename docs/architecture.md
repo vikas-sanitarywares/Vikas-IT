@@ -69,6 +69,7 @@ query must work on both.
 | `lib/movement.ts` | Fields for each reason; the unconfirmed Stock In / Out lists |
 | `lib/branch.ts` | The branch an admin has chosen, and grouping branches by place |
 | `lib/notify.ts` | The pop-up after every action: `done(title, details)` and `failed(error)`. New actions use these |
+| `lib/update.ts` | Loads a published version by itself, unless work is unfinished |
 | `lib/slimExcel.ts` | Leaves pictures and linked workbooks out of Excel files over 3 MB before a Settings import |
 | `lib/utils.ts` | Dates, numbers and class names |
 | `lib/qr.ts` | QR labels: found, choose, unknown or repeated read; `useTyped` for searches kept in the page address |
@@ -88,6 +89,13 @@ query must work on both.
 | `/settings` | `Settings.tsx`, `SettingsUsers.tsx`, `SettingsBranches.tsx`, `SettingsBrands.tsx` | 001, 004, 007, 009, 012 |
 
 After anything that changes stock, a screen calls `useRefreshStock()`.
+
+**Automatic refresh:** every minute an open page compares its own built files with those
+the site serves now, and loads the new version when nobody is using it. It waits for
+typed text, open windows, selected rows and running saves on any screen. Work held only
+in memory (scanned lines, a chosen file, an import result) needs `data-keep` on its
+element, so add that on a new screen that holds such work, and `data-scan` on one made for
+scanning.
 
 ## Database
 
@@ -202,8 +210,9 @@ A session ends after 12 hours without use, or 7 days.
 4. Check that the live site serves the new `index-….js`, and that new tables exist
    with row level security on.
 
+- **Open pages** load the new version by themselves (`lib/update.ts`).
 - **API version:** the page compares its `EXPECTED_API_VERSION` with the server's
-  `API_VERSION` and asks for a reload when they differ. Raise both when the API changes.
+  `API_VERSION` and says so when the server is older (the app window on a PC). Raise both when the API changes.
 - **Settings** are environment variables, set by the owner and never written in this
   repository: `DATABASE_URL`, `SETUP_CODE`, `COOKIE_SECURE`. The full list is in
   [the README](../README.md#settings).

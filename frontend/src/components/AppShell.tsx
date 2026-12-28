@@ -4,6 +4,7 @@ import { ArrowDownToLine, ArrowUpFromLine, Check, ClipboardCheck, ClipboardList,
 import { cn } from "@/lib/utils";
 import { useConfig, useReservations } from "@/lib/queries";
 import { EXPECTED_API_VERSION } from "@/lib/api";
+import { loadNewVersion, useUpdate } from "@/lib/update";
 import { useMovementStore } from "@/lib/movement";
 import { Button } from "./ui/button";
 import { byPlace, KIND_LABEL } from "@/lib/branch";
@@ -184,7 +185,7 @@ function ServerBanner() {
   const config = useConfig();
   let text: string | null = null;
   if (config.isError) text = "Can't reach the stock register server. Check that the app window (run.bat) is open, then try again.";
-  else if (config.data && config.data.api_version !== EXPECTED_API_VERSION)
+  else if (config.data && (config.data.api_version ?? 0) < EXPECTED_API_VERSION)
     text = "The app window is running an older version of the server. Close the black app window and start run.bat again, then reload this page.";
   if (!text) return null;
   return (
@@ -194,6 +195,19 @@ function ServerBanner() {
       <Button size="sm" variant="outline" onClick={() => location.reload()}>
         <RotateCw /> Reload
       </Button>
+    </div>
+  );
+}
+
+/** A new version waits because something on the page is unfinished (lib/update.ts). */
+function UpdateBanner() {
+  const held = useUpdate((s) => s.held);
+  if (!held) return null;
+  return (
+    <div role="status" className="no-print flex items-center gap-3 border-b border-blue-200 bg-blue-50 px-6 py-2.5 text-[13px] text-blue-900">
+      <RotateCw className="size-4 shrink-0 text-blue-600" />
+      <span className="flex-1">A new version is ready. It loads by itself when the work on this page is finished.</span>
+      <Button size="sm" variant="outline" onClick={loadNewVersion}>Load it now</Button>
     </div>
   );
 }
@@ -211,6 +225,7 @@ export function AppShell() {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <ServerBanner />
+        <UpdateBanner />
         {allowed ? <Outlet /> : <Navigate to={isViewer ? "/inventory" : isAccounts ? "/gst" : "/"} replace />}
       </div>
     </div>
