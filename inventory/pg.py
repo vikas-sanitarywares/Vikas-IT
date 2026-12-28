@@ -104,6 +104,11 @@ CREATE TABLE IF NOT EXISTS saved_brands (
     name       TEXT PRIMARY KEY
 );
 
+-- Main brands (db.BRANDS) an admin took out of the list, in small letters.
+CREATE TABLE IF NOT EXISTS removed_brands (
+    name       TEXT PRIMARY KEY
+);
+
 -- Stock counts (see counts.py). Product code and name are copied into the items
 -- so the history stays readable even if the product is later deleted.
 CREATE TABLE IF NOT EXISTS stock_takings (
@@ -211,7 +216,7 @@ CREATE TABLE IF NOT EXISTS gst_comparisons (
 DO $$ DECLARE t regclass; BEGIN
     FOR t IN SELECT oid FROM pg_class WHERE NOT relrowsecurity AND oid IN
         ('stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass, 'view_only'::regclass,
-         'accounts_only'::regclass, 'gst_comparisons'::regclass, 'branch_details'::regclass, 'saved_brands'::regclass,
+         'accounts_only'::regclass, 'gst_comparisons'::regclass, 'branch_details'::regclass, 'saved_brands'::regclass, 'removed_brands'::regclass,
          'reservations'::regclass, 'reservation_moves'::regclass, 'reservation_log'::regclass) LOOP
         EXECUTE 'ALTER TABLE ' || t || ' ENABLE ROW LEVEL SECURITY';
     END LOOP;

@@ -23,7 +23,7 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 16
+API_VERSION = 17
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 

@@ -7,3 +7,4 @@
 - [X] T005 [US1] Columns read and other brands on screen (components/ProductImport.tsx, FilePick.tsx)
 - [X] T006 [US2] Remove a brand (inventory/db.py, app.py, pages/SettingsBrands.tsx, components/BrandSelect.tsx)
 - [X] T007 Both real files on a copy, both databases, browser; README.md, docs/architecture.md, specs/README.md
+- [X] T008 [US2] Remove main brands too, and lead to the products of a brand that has some (inventory/db.py, pg.py, components/RemoveBrand.tsx, pages/SettingsBrands.tsx, tests)

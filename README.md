@@ -96,7 +96,7 @@ Every Stock In and Stock Out needs the details for its reason. Confirm stays dis
 
 **Price lists** (admin): Product import takes any Excel (.xlsx, .xlsb) or CSV file with a code column and a description column, such as a company price list; MRP and other columns are ignored. The check shows which columns were read. If the file has several brands, import it once for each brand.
 
-**Brands** (admin): **Settings → Brands** lists every brand with its number of products. Add one there, or remove one that has no products. Kohler, Cera, Jaquar and Artize always stay.
+**Brands** (admin): **Settings → Brands** lists every brand with its number of products. Add one there, or remove any brand, Kohler, Cera, Jaquar and Artize included. If it still has products, **Remove** takes you to them in Inventory: delete them first. A brand stays while any of its products has stock entries or reservations. A removed brand can be added again.
 
 | Reason | Required |
 |---|---|

@@ -89,6 +89,6 @@ The admin chooses the brand, then the file, and the products are added under tha
 
 ## Assumptions
 
-- Kohler, Cera, Jaquar and Artize are offered; other brands can be added to the list.
+- Kohler, Cera, Jaquar and Artize are offered until removed (spec 012); other brands can be added to the list.
 - MRP, picture, rate and quantity in the files are not kept: the app has no place for them, and
   the owner has not asked for them. Products start with no stock.

@@ -20,16 +20,19 @@ and "I asked you to add an option to add new brand but how can I delete it".
 
 ### User Story 2 - Remove a brand (Priority: P1)
 
-1. **Given** a brand added by an admin with no products, **When** they remove it (Settings, Brands, or
+1. **Given** any brand with no products, Kohler, Cera, Jaquar and Artize included, **When** they remove it (Settings, Brands, or
    beside the brand drop-down), **Then** it is gone from every brand list.
-2. **Given** a brand with products, **Then** it can't be removed, and the screen says how many it has.
+2. **Given** a brand with products, **When** they press Remove, **Then** it stays, and the screen says how many it has and
+   leads to them in Inventory.
+3. **Given** a removed brand, **When** it is added again in any spelling, **Then** it is back under its own name.
 
 ## Requirements
 
 - **FR-001**: The rules of spec 009 (check first, other brands never changed, stock never changed) MUST hold.
 - **FR-002**: Excel (.xlsx, .xlsm, .xlsb) MUST be accepted by every import in Settings; CSV by Product import.
 - **FR-003**: "JAQUAR FAUCET" MUST count as Jaquar: the file's brand starts with the brand's name.
-- **FR-004**: Only an admin MAY remove a brand. Kohler, Cera, Jaquar and Artize always stay in the list.
+- **FR-004**: Only an admin MAY remove a brand, and any brand without products can be removed (changed 2026-12-28:
+  Kohler, Cera, Jaquar and Artize used to stay always). A brand with products is always listed.
 
 ## Success Criteria
 

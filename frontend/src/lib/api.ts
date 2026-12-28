@@ -4,7 +4,7 @@ import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 import { slimExcel } from "./slimExcel";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 16;
+export const EXPECTED_API_VERSION = 17;
 
 export type Direction = "IN" | "OUT";
 /** RESERVED / RELEASED appear in Movement History only: they move no stock. */
@@ -82,7 +82,7 @@ export interface ProductCheck extends Record<"new" | "renamed" | "same" | "repea
 }
 
 /** `fixed`: one of the shop's main brands, which always stay in the list. */
-export interface BrandRow { name: string; products: number; fixed: boolean }
+export interface BrandRow { name: string; products: number }
 
 /** One product held for a customer. Products reserved together share `no`. */
 export interface Reservation {

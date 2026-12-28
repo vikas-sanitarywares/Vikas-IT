@@ -76,6 +76,11 @@ CREATE TABLE IF NOT EXISTS saved_brands (
     name       TEXT PRIMARY KEY
 );
 
+-- Main brands (db.BRANDS) an admin took out of the list, in small letters.
+CREATE TABLE IF NOT EXISTS removed_brands (
+    name       TEXT PRIMARY KEY
+);
+
 -- Stock counts (see counts.py). Product code and name are copied into the items
 -- so the history stays readable even if the product is later deleted.
 CREATE TABLE IF NOT EXISTS stock_takings (
@@ -551,11 +556,14 @@ BRANDS = ("Kohler", "Cera", "Jaquar", "Artize")
 
 
 def brands(conn):
-    """The shop's brands, then those saved by the admin and any others in use."""
+    """The main brands not removed, then those saved by the admin and any others in use.
+    A brand that has products is always listed."""
+    removed = {r["name"] for r in conn.execute("SELECT name FROM removed_brands").fetchall()}
     saved = [r["name"] for r in conn.execute("SELECT name FROM saved_brands ORDER BY name").fetchall()]
     used = [r["brand"] for r in conn.execute("SELECT DISTINCT brand FROM products ORDER BY brand").fetchall()]
+    in_use = {b.lower() for b in used}
     out = {}
-    for b in [*BRANDS, *saved, *used]:
+    for b in [*(m for m in BRANDS if m.lower() not in removed or m.lower() in in_use), *saved, *used]:
         out.setdefault(b.lower(), b)
     return list(out.values())
 
@@ -567,38 +575,38 @@ def brand_name(conn, value):
         raise ValueError("Choose the brand")
     if len(name) > 40:
         raise ValueError("Keep the brand under 40 characters")
-    return next((b for b in brands(conn) if b.lower() == name.lower()), name)
+    return next((b for b in [*brands(conn), *BRANDS] if b.lower() == name.lower()), name)
 
 
 def save_brand(conn, value):
     """Keep a new brand in the list. A brand that is there already is not added
     again, however it is spelled. Returns its name in the list."""
     name = brand_name(conn, value)
+    conn.execute("DELETE FROM removed_brands WHERE name = ?", (name.lower(),))
     if name not in brands(conn):
         conn.execute("INSERT INTO saved_brands (name) VALUES (?) ON CONFLICT DO NOTHING", (name,))
     return name
 
 
 def brand_list(conn):
-    """Every brand with its number of products. The shop's own brands are fixed."""
+    """Every brand with its number of products."""
     used = {}
     for r in conn.execute("SELECT brand, COUNT(*) AS n FROM products GROUP BY brand").fetchall():
         used[r["brand"].lower()] = used.get(r["brand"].lower(), 0) + r["n"]
-    fixed = {b.lower() for b in BRANDS}
-    return [{"name": b, "products": used.get(b.lower(), 0), "fixed": b.lower() in fixed} for b in brands(conn)]
+    return [{"name": b, "products": used.get(b.lower(), 0)} for b in brands(conn)]
 
 
 def delete_brand(conn, value):
-    """Take a saved brand out of the list. Only one without products can go."""
+    """Take any brand out of the list. Only one without products can go."""
     name = " ".join(str(value or "").split())
     row = next((b for b in brand_list(conn) if b["name"].lower() == name.lower()), None)
     if row is None:
         raise ValueError(f"{name} is not in the brand list")
-    if row["fixed"]:
-        raise ValueError(f"{row['name']} is one of the shop's main brands and always stays in the list")
     if row["products"]:
         raise ValueError(f"{row['name']} has {row['products']} products. Delete them first in Inventory, or give them another brand.")
     conn.execute("DELETE FROM saved_brands WHERE lower(name) = lower(?)", (row["name"],))
+    if row["name"].lower() in {b.lower() for b in BRANDS}:
+        conn.execute("INSERT INTO removed_brands (name) VALUES (?) ON CONFLICT DO NOTHING", (row["name"].lower(),))
     return row["name"]
 
 

@@ -125,12 +125,29 @@ def test_a_brand_without_products_can_be_removed(client):
     client.post("/api/brands", json={"name": "Hindware"})
     client.post("/api/products", json={"code": "H1", "description": "Tap", "brand": "Hindware"})
     rows = {b["name"]: b for b in client.get("/api/brand-list").json}
-    assert rows["Hindware"] == {"name": "Hindware", "products": 1, "fixed": False} and rows["Cera"]["fixed"]
+    assert rows["Hindware"] == {"name": "Hindware", "products": 1}
     assert client.delete("/api/brands/essco%2Fbath").json == {"removed": "Essco/Bath"}
-    for name, why in (("Hindware", "has 1 products"), ("Cera", "always stays"), ("Nobody", "not in the brand list")):
+    for name, why in (("Hindware", "has 1 products"), ("Nobody", "not in the brand list")):
         r = client.delete(f"/api/brands/{name}")
         assert r.status_code == 400 and why in r.json["error"]
     pid = client.get("/api/products?q=H1").json[0]["id"]
     client.post("/api/products/delete", json={"ids": [pid]})
     assert client.delete("/api/brands/Hindware").status_code == 200
     assert client.get("/api/brands").json == ["Kohler", "Cera", "Jaquar", "Artize"]
+
+
+def test_the_main_brands_can_be_removed_too(client):
+    listed = lambda: client.get("/api/brands").json   # noqa: E731
+    client.post("/api/products", json={"code": "C1", "description": "Tap", "brand": "Cera"})
+    r = client.delete("/api/brands/Cera")
+    assert r.status_code == 400 and "has 1 products" in r.json["error"]
+    for name in ("Kohler", "jaquar", "Artize"):
+        assert client.delete(f"/api/brands/{name}").status_code == 200
+    assert listed() == ["Cera"]
+    assert client.delete("/api/brands/Kohler").status_code == 400      # gone already
+    # Added again, in any spelling: back under its own name
+    assert client.post("/api/brands", json={"name": "KOHLER"}).json["name"] == "Kohler"
+    assert listed() == ["Kohler", "Cera"]
+    # A removed brand that gets products is listed again
+    client.post("/api/products", json={"code": "J1", "description": "Tap", "brand": "JAQUAR"})
+    assert listed() == ["Kohler", "Cera", "Jaquar"]

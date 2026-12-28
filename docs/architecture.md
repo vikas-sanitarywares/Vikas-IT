@@ -127,6 +127,7 @@ erDiagram
 | `branches` | Branch names, and which one is the default |
 | `branch_details` | Place (such as Kakkanad) and type (warehouse or store) of a branch, only for grouping the lists. Known branches are filled in once at start-up |
 | `saved_brands` | Brands the admin added to the list used by product import |
+| `removed_brands` | Main brands (Kohler, Cera, Jaquar, Artize) an admin took out of the list. One that has products is listed anyway |
 | `stock_takings`, `stock_counts`, `stock_count_items` | Each full count, its racks and its products |
 | `reservations` | Product, customer, sales executive, quantity, dates, active or cancelled |
 | `reservation_moves` | Which stock out collected which reservation |

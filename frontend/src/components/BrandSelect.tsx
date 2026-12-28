@@ -46,7 +46,7 @@ export function BrandSelect({ value, onChange }: { value: string; onChange: (bra
       <Select ariaLabel="Brand" className="w-64" placeholder="Choose the brand" value={adding ? OTHER : value}
         onValueChange={(v) => { setAdding(v === OTHER); onChange(v === OTHER ? "" : v); }}
         options={[...names.map((b) => ({ value: b, label: b })), ...(isAdmin ? [{ value: OTHER, label: "Other brand…" }] : [])]} />
-      {chosen && !chosen.fixed && chosen.products === 0 && (
+      {chosen && chosen.products === 0 && (
         <Button type="button" variant="ghost" size="sm" onClick={() => setRemoving(true)}><Trash2 />Remove brand</Button>
       )}
       </div>

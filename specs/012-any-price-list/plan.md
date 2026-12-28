@@ -7,7 +7,8 @@
 `inventory/xlsb.py` reads .xlsb values without a new dependency. `importers.py` opens every upload through
 one reader and finds columns by known names, then by likely words. `frontend/src/lib/slimExcel.ts` removes
 unneeded parts from a large workbook in the browser. New `GET /api/brand-list` and
-`DELETE /api/brands/<name>`; API version 15. No table change.
+`DELETE /api/brands/<name>`; API version 15. No table change. Since 2026-12-28 main brands can
+be removed too: a new table `removed_brands` remembers which; API version 17.
 
 ## Constitution Check
 
