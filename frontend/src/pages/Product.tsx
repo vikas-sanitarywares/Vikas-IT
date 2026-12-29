@@ -1,32 +1,20 @@
 import * as React from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, ChevronRight, Download, FileSpreadsheet, Info, Pencil, Printer, Trash2, Inbox } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Download, FileSpreadsheet, Info, Pencil, Printer, Trash2, Inbox } from "lucide-react";
 import { done, failed } from "@/lib/notify";
 import { PageBody, PageHeader } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthGate";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardHeader, Code, EmptyState, ErrorState, Field, Input, Loading, Segmented, Tip } from "@/components/ui/primitives";
-import { ConfirmDialog, Select } from "@/components/ui/overlays";
+import { ConfirmDialog, Dialog, Select } from "@/components/ui/overlays";
 import { Table, TBody, TD, TFoot, TH, THead, TR } from "@/components/ui/table";
-import { EarlyBadge, ProductFormDialog, ProductName, ReasonText, StockBadge } from "@/components/products";
+import { EntryCard, Figure, type EntryRow as Row } from "@/components/EntryCard";
+import { EarlyBadge, EditedBadge, ProductFormDialog, ProductName, ReasonText, StockBadge } from "@/components/products";
 import { ProductReservationsDialog } from "@/components/reservations";
-import { api, type Movement } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useConfig, useProduct, useRefreshStock } from "@/lib/queries";
-import { cn, fmtDate, fmtNum, fmtTime, matchPreset, presetRange, PRESETS, type Preset } from "@/lib/utils";
-
-type Row = Movement & { balance: number };
-
-function Figure({ label, value, tone, big }: { label: string; value?: number; tone?: "in" | "out"; big?: boolean }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-[12px] text-slate-500">{label}</span>
-      <span className={cn("font-semibold tabular", big ? "text-[30px] font-bold tracking-tight leading-none mt-1" : "text-[19px]", tone === "in" && "text-in", tone === "out" && "text-out")}>
-        {value === undefined ? "–" : fmtNum(value)}
-      </span>
-    </div>
-  );
-}
+import { cn, fmtDate, fmtNum, matchPreset, presetRange, PRESETS, type Preset } from "@/lib/utils";
 
 const HeadTip = ({ label, tip, right }: { label: string; tip: string; right?: boolean }) => (
   <Tip content={tip}><span className={cn("cursor-help border-b border-dotted border-slate-300", right && "ml-auto")}>{label}</span></Tip>
@@ -34,7 +22,7 @@ const HeadTip = ({ label, tip, right }: { label: string; tip: string; right?: bo
 
 export default function ProductPage() {
   const id = Number(useParams().id);
-  const { isAdmin, isViewer } = useAuth();
+  const { branch, isAdmin, isViewer } = useAuth();
   const config = useConfig();
   const product = useProduct(id);
   const refresh = useRefreshStock();
@@ -56,7 +44,7 @@ export default function ProductPage() {
     queryFn: () => api.ledger(id, from, to, show),
     enabled: id > 0 && !!today && !badRange && !isViewer,
   });
-  const [open, setOpen] = React.useState<number | null>(null);
+  const [openId, setOpen] = React.useState<number | null>(null);
   const [del, setDel] = React.useState<Row | null>(null);
   const [editing, setEditing] = React.useState(false);
   const [showReserved, setShowReserved] = React.useState(false);
@@ -78,6 +66,7 @@ export default function ProductPage() {
 
   const p = product.data;
   const L = ledger.data;
+  const open = L?.rows.find((r) => r.id === openId);
   const showBf = !!from && !!L && !(L.balance_bf === 0 && L.rows[0]?.type === "OPENING");
 
   const doDelete = async () => {
@@ -86,7 +75,6 @@ export default function ProductPage() {
       await api.deleteMovement(del.id);
       done("Stock entry deleted", "Stock recalculated");
       setDel(null);
-      setOpen(null);
       await refresh();
     } catch (e) {
       failed(e);
@@ -103,7 +91,7 @@ export default function ProductPage() {
     );
 
   const detailed = view === "detailed";
-  // Simple view: details, date, reason, party, balance b/f, receipts, issues, balance.
+  // Simple view: date, reason, branch, party, balance b/f, receipts, issues, balance.
   const colCount = detailed ? 9 : 8;
 
   return (
@@ -249,11 +237,10 @@ export default function ProductPage() {
                     {L!.closing !== p.balance && <span className="font-medium">Available now <b className="tabular">{p.balance}</b></span>}
                     <span className="no-print ml-auto inline-flex items-center gap-1.5 text-slate-500"><Info className="size-3.5" />Dates only filter this view; stock is not changed</span>
                   </div>
-                  <Table>
+                  <Table className="max-xl:[&_td]:px-2 max-xl:[&_th]:px-2">
                     <THead>
                       <tr>
                         {detailed && <TH align="right" className="w-12">SNo</TH>}
-                        {!detailed && <TH className="w-8 no-print"><span className="sr-only">Details</span></TH>}
                         <TH className="w-28">Date</TH>
                         {detailed ? (
                           <>
@@ -265,6 +252,7 @@ export default function ProductPage() {
                         ) : (
                           <>
                             <TH className="w-52">Reason</TH>
+                            <TH className="w-32">Branch</TH>
                             <TH>Party / reference</TH>
                           </>
                         )}
@@ -277,9 +265,9 @@ export default function ProductPage() {
                     <TBody>
                       {showBf && (
                         <TR className="bg-slate-50/70 text-slate-600 italic">
-                          {detailed ? <TD align="right">1</TD> : <TD className="no-print" />}
+                          {detailed && <TD align="right">1</TD>}
                           <TD className="tabular">{fmtDate(from)}</TD>
-                          {detailed ? (<><TD /><TD /><TD /><TD className="whitespace-nowrap">Balance b/f</TD></>) : (<><TD>Balance b/f</TD><TD>Stock at the start of the period</TD><TD /></>)}
+                          {detailed ? (<><TD /><TD /><TD /><TD className="whitespace-nowrap">Balance b/f</TD></>) : (<><TD>Balance b/f</TD><TD /><TD>Stock at the start of the period</TD><TD /></>)}
                           <TD align="right">{detailed && L!.balance_bf ? L!.balance_bf : ""}</TD>
                           <TD />
                           <TD align="right" className="font-semibold not-italic text-slate-900">{L!.balance_bf}</TD>
@@ -290,26 +278,25 @@ export default function ProductPage() {
                       )}
                       {L!.rows.map((r, i) => {
                         const out = r.type === "OUT";
-                        const isOpen = open === r.id;
                         const sno = i + 1 + (showBf ? 1 : 0);
                         const before = out ? r.balance + r.qty : r.balance - r.qty;   // stock just before this entry
                         return (
-                          <React.Fragment key={r.id}>
-                            <TR className={cn("cursor-pointer hover:bg-slate-50", r.counted !== undefined && "bg-amber-50/50", isOpen && "bg-slate-50")} onClick={() => setOpen(isOpen ? null : r.id)} aria-expanded={isOpen}>
-                              {detailed ? <TD align="right" className="text-slate-500">{sno}</TD> : (
-                                <TD className="no-print text-slate-400">{isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}</TD>
-                              )}
-                              <TD className="whitespace-nowrap tabular">{fmtDate(r.date)}</TD>
+                            <TR key={r.id} className={cn("cursor-pointer hover:bg-slate-50", r.counted !== undefined && "bg-amber-50/50")} onClick={() => setOpen(r.id)}>
+                              {detailed && <TD align="right" className="text-slate-500">{sno}</TD>}
+                              <TD className="whitespace-nowrap tabular">
+                                <button type="button" title="Show the details" className="cursor-pointer font-medium text-blue-700 hover:underline print:text-inherit" onClick={(e) => { e.stopPropagation(); setOpen(r.id); }}>{fmtDate(r.date)}</button>
+                              </TD>
                               {detailed ? (
                                 <>
                                   <TD>{r.voucher_no}</TD>
                                   <TD>{r.branch}</TD>
-                                  <TD>{r.type === "OPENING" ? "Opening stock" : r.counted !== undefined ? `Stock count by ${r.party}: counted ${r.counted}` : r.party}{r.early && <span className="ml-1.5"><EarlyBadge /></span>}</TD>
+                                  <TD>{r.type === "OPENING" ? "Opening stock" : r.counted !== undefined ? `Stock count by ${r.party}: counted ${r.counted}` : r.party}{r.early && <span className="ml-1.5"><EarlyBadge /></span>}{r.edited && <span className="ml-1.5"><EditedBadge /></span>}</TD>
                                   <TD>{p.unit}</TD>
                                 </>
                               ) : (
                                 <>
                                   <TD><ReasonText m={r} /></TD>
+                                  <TD className="font-medium">{r.branch}</TD>
                                   <TD className="text-slate-700">
                                     {r.counted !== undefined && r.party ? <>Counted by {r.party}</> : r.party || (r.type === "OPENING" ? "" : <span className="text-slate-400">—</span>)}
                                     {r.counted !== undefined && <span className="text-slate-500"> · register showed {r.register}</span>}
@@ -323,27 +310,6 @@ export default function ProductPage() {
                               <TD align="right" className="font-semibold text-out">{out ? `−${r.qty}` : ""}</TD>
                               <TD align="right" className={cn("font-bold text-slate-900", r.balance < 0 && "text-out")}>{r.balance}</TD>
                             </TR>
-                            {isOpen && (
-                              <tr className="no-print">
-                                <td colSpan={colCount} className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-                                  <div className="flex flex-wrap items-center gap-x-7 gap-y-1.5 pl-6 text-[12.5px]">
-                                    <Detail k="Reason" v={r.type === "OPENING" ? "Opening stock" : r.reason || "Not specified"} />
-                                    <Detail k="Stock" v={`Balance b/f ${before} ${out ? "−" : "+"} ${r.qty} = Balance ${r.balance}`} />
-                                    {r.early && <Detail k="Note" v="Sold before this stock was entered with Stock In" />}
-                                    {r.counted !== undefined && <Detail k="Stock count" v={`Register showed ${r.register}, counted ${r.counted}, so ${out ? "−" : "+"}${r.qty} was adjusted`} />}
-                                    {r.remarks && <Detail k="Remarks" v={r.remarks} />}
-                                    {r.party && <Detail k="Party" v={r.party} />}
-                                    {r.voucher_no && <Detail k="Voucher / bill no" v={r.voucher_no} />}
-                                    {r.branch && <Detail k="Branch" v={r.branch} />}
-                                    <Detail k="Entered" v={`${fmtDate(r.created_at)} ${fmtTime(r.created_at)}`} />
-                                    {isAdmin && <Button variant="ghost" size="sm" className="ml-auto text-out hover:bg-out-soft hover:text-out" onClick={(e) => { e.stopPropagation(); setDel(r); }}>
-                                      <Trash2 />Delete this entry
-                                    </Button>}
-                                  </div>
-                                </td>
-                              </tr>
-                            )}
-                          </React.Fragment>
                         );
                       })}
                     </TBody>
@@ -363,6 +329,9 @@ export default function ProductPage() {
           </>
         )}
       </PageBody>
+      <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
+        {open && p && <EntryCard key={open.id} r={open} product={p} branch={branch} isAdmin={isAdmin} onDelete={() => { setDel(open); setOpen(null); }} />}
+      </Dialog>
       <ConfirmDialog open={askDeleteProduct} onOpenChange={setAskDeleteProduct} tone="danger" title="Delete this product?" confirmLabel="Delete product" onConfirm={deleteProduct}>
         <b>{p?.code}</b> {p?.description} has no stock entries. It will be removed from the product list, with any barcodes linked to it. This can't be undone.
       </ConfirmDialog>
@@ -384,8 +353,4 @@ export default function ProductPage() {
       <ProductFormDialog open={editing} onOpenChange={setEditing} product={p} />
     </>
   );
-}
-
-function Detail({ k, v }: { k: string; v: string }) {
-  return <span><span className="text-slate-500">{k}:</span> <span className="font-medium">{v}</span></span>;
 }

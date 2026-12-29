@@ -29,7 +29,8 @@ The left menu has three groups.
 - **Product page**: *Opening + In − Out = Available*, and the product's **stock ledger**.
   - Choose **From / To** dates or a quick range. Dates only filter what you see.
   - *Detailed* shows the same columns as the old Stock Ledger report.
-  - Click a row for its details, or to delete a wrong entry.
+  - Every entry shows its **branch**.
+  - Click a row to open a card with its details: branch, quantity, balance before and after, party, bill number and remarks. An admin can correct or delete a wrong entry there.
   - **Print** and **Excel** give the report.
 - **Stock In / Stock Out**: one screen for each direction.
   - Pick *why* the stock is moving. The defaults are *New stock received* and *Customer purchase*. Only the details that reason needs are shown.
@@ -45,6 +46,8 @@ The left menu has three groups.
 - **Settings**: opening stock, product import, opening stock import, historical ledger import, barcode mapping, users, branches and brands. Anything that replaces existing data asks first and says what will change.
 
 ## First-time setup
+
+Every place where a file is chosen shows **How the file should look**: the file type, the column names, which are required, and an example of each. Prepare the Excel file with those column names in one row.
 
 1. **Inventory → Import products** (or **Settings → Product import**): choose the brand, then its file: the Kohler `stock Master.xlsx` (SNo · Short · Description · Brand) or the Cera / Jaquar / Artize list (Code number · Make · Description; other columns are ignored), as Excel or CSV. The app shows what is new, which names will change and what is left out before anything is saved. The code is what the scanner reads. A code already used by another brand is never changed, and a blank description never wipes a name typed in the app.
 2. **Settings → Opening stock**: scan each product you already have and type how many. Or use **Opening stock import** with an Excel file that has *Code* and *Qty* columns.
@@ -125,6 +128,15 @@ If nothing matches, the register asks you to link or add the product, as before.
 ## Editing a product
 
 Use **Edit product details** on the product page, or the pencil on its row in Inventory. You can change the description, brand (from the brand list; an admin can add a new brand), unit and extra barcodes. The product code can't change, because Excel imports find products by it. Stock and the ledger are not affected.
+
+## Correcting a stock entry
+
+Admin only. On the product page, click the entry in the stock ledger and press **Edit details**. You can change the date, quantity, reason, party, bill number and remarks. Before anything is saved, a box lists the changes to confirm; if the quantity changes it warns that the stock quantity of that date is being changed, with the stock before and after. Stock and all reports follow.
+
+- Nothing is changed silently: the card lists every change with the old and new value, who made it and when, and the entry is marked **Edited** in the ledger, Movement History and Overview. Movement History, its Print and its Excel also show the old and new values.
+- A change that would leave more stock going out than there was is refused.
+- Opening stock: only date, quantity and remarks. Reserved stock that was handed over: not the quantity or reason. A stock count can't be edited; count the product again.
+- For a wrong product, branch or direction, delete the entry and record it again.
 
 ## How reasons are stored
 

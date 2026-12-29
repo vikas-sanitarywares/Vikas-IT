@@ -21,6 +21,7 @@ number. The rules every spec follows are in
 | [012](012-any-price-list/spec.md) | Import any company price list (.xlsx, .xlsb, .csv), and remove a brand | Implemented |
 | [013](013-delete-reservation-history/spec.md) | Delete finished reservations (admin) | Implemented |
 | [014](014-auto-refresh/spec.md) | Automatic refresh when a new version is published | Implemented |
+| [015](015-edit-stock-entry/spec.md) | Correct a stock entry (admin), with a record of every change | Implemented |
 
 001 to 004 were written after the code ("as built"), so they have no plan or task
 list. From 005 on, each folder also holds `plan.md` and `tasks.md`, written before

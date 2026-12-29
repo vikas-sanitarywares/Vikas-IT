@@ -198,6 +198,17 @@ CREATE TABLE IF NOT EXISTS reservation_log (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_reservation_log_seq ON reservation_log (reservation_id, seq);
 
+-- Changes an admin made to a stock entry: who, when, and the old and new values
+-- ("changes" is JSON: detail -> [old, new]). A row is never changed; it goes with its entry.
+CREATE TABLE IF NOT EXISTS movement_edits (
+    id          BIGSERIAL PRIMARY KEY,
+    movement_id BIGINT NOT NULL REFERENCES movements(id) ON DELETE CASCADE,
+    edited_at   TEXT NOT NULL,
+    edited_by   TEXT NOT NULL,
+    changes     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_movement_edits_mov ON movement_edits (movement_id);
+
 -- Saved GST comparisons (see gst.py). counts and result are JSON; a row is never changed.
 CREATE TABLE IF NOT EXISTS gst_comparisons (
     id            BIGSERIAL PRIMARY KEY,
@@ -216,7 +227,7 @@ CREATE TABLE IF NOT EXISTS gst_comparisons (
 DO $$ DECLARE t regclass; BEGIN
     FOR t IN SELECT oid FROM pg_class WHERE NOT relrowsecurity AND oid IN
         ('stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass, 'view_only'::regclass,
-         'accounts_only'::regclass, 'gst_comparisons'::regclass, 'branch_details'::regclass, 'saved_brands'::regclass, 'removed_brands'::regclass,
+         'accounts_only'::regclass, 'gst_comparisons'::regclass, 'branch_details'::regclass, 'saved_brands'::regclass, 'removed_brands'::regclass, 'movement_edits'::regclass,
          'reservations'::regclass, 'reservation_moves'::regclass, 'reservation_log'::regclass) LOOP
         EXECUTE 'ALTER TABLE ' || t || ' ENABLE ROW LEVEL SECURITY';
     END LOOP;
@@ -226,7 +237,8 @@ END $$;
 # Tables with an id column, so an INSERT can report the new row's id.
 ID_TABLES = {"products", "movements", "users", "sessions", "branches",
              "stock_takings", "stock_counts", "stock_count_items",
-             "reservations", "reservation_moves", "reservation_log", "gst_comparisons"}
+             "reservations", "reservation_moves", "reservation_log", "gst_comparisons",
+             "movement_edits"}
 _INSERT = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.IGNORECASE)
 
 

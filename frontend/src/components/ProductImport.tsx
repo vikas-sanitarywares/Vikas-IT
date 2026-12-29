@@ -80,7 +80,7 @@ function ImportSteps({ onImported }: { onImported?: () => void }) {
           <span className="text-[12px] font-medium text-slate-600">Which brand is this file for?</span>
           <BrandSelect value={brand} onChange={(b) => { setBrand(b); clear(); }} />
         </div>
-        <FilePick file={file} csv xlsb onFile={(f) => { setFile(f); clear(); }} hint="Any price list or product list with a code column and a description column. Other columns, such as MRP, are ignored." />
+        <FilePick file={file} format="products" onFile={(f) => { setFile(f); clear(); }} />
         {!check && (
           <div className="flex items-center gap-3">
             <Button disabled={!file || !brand || busy} onClick={() => send(false)}>{busy ? "Checking…" : "Check file"}</Button>

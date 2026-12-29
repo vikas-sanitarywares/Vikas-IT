@@ -23,7 +23,7 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 17
+API_VERSION = 19
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 
@@ -275,7 +275,7 @@ def create_app(db_path=None):
         ws.append(["Movement History"])
         ws.append([f"From: {fmt(f)} To: {fmt(t)}    {shown}" + (f"    Search: {q.strip()}" if q.strip() else "")])
         ws.append(["SNo", "Date", "Voucher No", "Branch", "Party", "Product Code", "Product Description",
-                   "Reason", "Receipts Quantity", "Issues Quantity", "Remarks", "Reserved / Released"])
+                   "Reason", "Receipts Quantity", "Issues Quantity", "Remarks", "Reserved / Released", "Changes"])
         for r in range(1, 6):
             ws.cell(r, 1).font = Font(bold=True)
         for cell in ws[5]:
@@ -299,13 +299,14 @@ def create_app(db_path=None):
                 remarks = f"Sales executive: {m['executive']} · {remarks}"
             ws.append([n, dt.date.fromisoformat(m["date"]), m["voucher_no"], m["branch"], m["party"],
                        m["code"], m["description"], reason,
-                       None if out or held else m["qty"], m["qty"] if out else None, remarks, held])
-        ws.append([None, None, None, None, None, None, None, "Total", rec, iss, None, None])
+                       None if out or held else m["qty"], m["qty"] if out else None, remarks, held,
+                       db.edits_text(m.get("edits", [])) or None])
+        ws.append([None, None, None, None, None, None, None, "Total", rec, iss, None, None, None])
         for cell in ws[ws.max_row]:
             cell.font = Font(bold=True)
         for row in ws.iter_rows(min_row=6, min_col=2, max_col=2):
             row[0].number_format = "DD-MM-YYYY"
-        for col, w in zip("ABCDEFGHIJKL", (6, 12, 12, 12, 28, 16, 40, 26, 12, 12, 34, 12)):
+        for col, w in zip("ABCDEFGHIJKLM", (6, 12, 12, 12, 28, 16, 40, 26, 12, 12, 34, 12, 60)):
             ws.column_dimensions[col].width = w
         buf = io.BytesIO()
         wb.save(buf)
@@ -565,6 +566,20 @@ def create_app(db_path=None):
         except db.StockError as e:
             return jsonify(error=str(e)), 409
         return jsonify(ok=True)
+
+    @app.patch("/api/movements/<int:mid>")
+    def edit_movement(mid):
+        """Admin: correct a saved entry. The old values are kept (movement_edits)."""
+        c = conn()
+        row = c.execute("SELECT branch FROM movements WHERE id = ?", (mid,)).fetchone()
+        if row and branch() and db.branch_of(row).lower() != branch().lower():
+            return jsonify(error="That entry belongs to another branch"), 403
+        try:
+            with db.tx(c):
+                changed = db.edit_movement(c, mid, body(), me())
+        except db.StockError as e:
+            return jsonify(error=str(e)), 409
+        return jsonify(changed=changed)
 
     @app.post("/api/movements/delete")
     def delete_movements_bulk():

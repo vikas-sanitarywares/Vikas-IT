@@ -89,7 +89,7 @@ MAX_AGE = dt.timedelta(days=float(os.environ.get("SESSION_MAX_DAYS", 7)))
 MIN_PASSWORD = 8
 # Staff may not use these (method, path prefix).
 ADMIN_ONLY = [
-    ("POST", "/api/import/"), ("POST", "/api/opening"), ("DELETE", "/api/movements/"),
+    ("POST", "/api/import/"), ("POST", "/api/opening"), ("DELETE", "/api/movements/"), ("PATCH", "/api/movements/"),
     ("DELETE", "/api/barcodes/"), ("GET", "/api/users"), ("POST", "/api/users"),
     ("PATCH", "/api/users/"), ("DELETE", "/api/users/"), ("GET", "/api/auth/all-sessions"),
     ("GET", "/api/branches"), ("POST", "/api/branches"), ("PATCH", "/api/branches/"),

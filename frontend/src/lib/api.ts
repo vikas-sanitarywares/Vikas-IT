@@ -4,7 +4,7 @@ import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 import { slimExcel } from "./slimExcel";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 17;
+export const EXPECTED_API_VERSION = 19;
 
 export type Direction = "IN" | "OUT";
 /** RESERVED / RELEASED appear in Movement History only: they move no stock. */
@@ -43,6 +43,10 @@ export interface Product {
   scan_units?: number;
 }
 
+/** The details of an entry an admin can correct. */
+export interface MovementDetails { date: string; qty: number; reason: string; party: string; voucher_no: string; remarks: string }
+export interface MovementEdit { at: string; by: string; changes: Partial<Record<keyof MovementDetails, [string | number, string | number]>> }
+
 export interface Movement {
   id: number;
   product_id: number;
@@ -60,6 +64,9 @@ export interface Movement {
   early?: boolean;
   /** A stock out that collected a reservation. */
   handed_over?: boolean;
+  /** Corrected by an admin after it was saved. `edits`: newest first. */
+  edited?: boolean;
+  edits?: MovementEdit[];
   /** Reservation rows: the sales executive. */
   executive?: string;
   /** A stock count: the figure counted, and what the register showed before it. */
@@ -401,6 +408,8 @@ export const api = {
   deleteReservations: (ids: number[]) => request<{ deleted: number; kept: number }>("/api/reservations/delete", json("POST", { ids })),
   cancelReservation: (id: number) => request<{ ok: true }>(`/api/reservations/${id}/cancel`, { method: "POST" }),
   deleteMovement: (id: number) => request<{ ok: true }>(`/api/movements/${id}`, { method: "DELETE" }),
+  editMovement: (id: number, details: Partial<Omit<MovementDetails, "qty"> & { qty: string }>) =>
+    request<{ changed: string[] }>(`/api/movements/${id}`, json("PATCH", details)),
   deleteMovements: (ids: number[]) => request<{ deleted: number; products: number }>("/api/movements/delete", json("POST", { ids })),
   productsWithEntries: () => request<number[]>("/api/products/with-entries"),
   deleteProducts: (ids: number[]) => request<{ deleted: string[]; skipped: string[] }>("/api/products/delete", json("POST", { ids })),

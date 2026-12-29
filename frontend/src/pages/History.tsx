@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, Checkbox, Code, EmptyState, ErrorState, Field, Input, Loading, Segmented } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/overlays";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { isReservation, MovementDirection, MovementQty, ProductName, ReasonText } from "@/components/products";
+import { EditLines, isReservation, MovementDirection, MovementQty, ProductName, ReasonText } from "@/components/products";
 import { api, type History } from "@/lib/api";
 import { useConfig, useRefreshStock } from "@/lib/queries";
 import { useAuth } from "@/components/AuthGate";
@@ -201,7 +201,8 @@ export default function HistoryPage() {
                 <TBody>
                   {history.data!.rows.map((m) => {
                     return (
-                      <TR key={m.id} className={cn("cursor-pointer hover:bg-slate-50", picked.has(m.id) && "bg-out-soft/60")} onClick={() => navigate(`/inventory/${m.product_id}`)}>
+                      <React.Fragment key={m.id}>
+                      <TR className={cn("cursor-pointer hover:bg-slate-50", picked.has(m.id) && "bg-out-soft/60")} onClick={() => navigate(`/inventory/${m.product_id}`)}>
                         {isAdmin && (
                           <TD onClick={(e) => e.stopPropagation()}>
                             {!isReservation(m) && <Checkbox checked={picked.has(m.id)} onCheckedChange={() => toggle(m)} aria-label={`Select entry ${m.code} ${fmtDate(m.date)}`} />}
@@ -225,6 +226,12 @@ export default function HistoryPage() {
                           {m.remarks && <span className="text-slate-400"> · {m.remarks}</span>}
                         </TD>
                       </TR>
+                      {!!m.edits?.length && (
+                        <tr className="cursor-pointer bg-amber-50/60" onClick={() => navigate(`/inventory/${m.product_id}`)}>
+                          <td colSpan={6 + (isAdmin ? 1 : 0) + (branch ? 0 : 1)} className="border-b border-slate-100 px-3 pb-2 pt-1"><EditLines m={m} /></td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </TBody>
@@ -283,7 +290,7 @@ function PrintView({ rows, shop, place, branch, from, to, shown, q }: {
                 <td className={cn(cell, "whitespace-nowrap")}>{fmtDate(m.date)}</td>
                 <td className={cell}>{m.voucher_no}</td>
                 <td className={cell}>{m.branch}</td>
-                <td className={cell}>{m.party}{m.remarks ? ` · ${m.remarks}` : ""}</td>
+                <td className={cell}>{m.party}{m.remarks ? ` · ${m.remarks}` : ""}<EditLines m={m} /></td>
                 <td className={cell}>{m.description} [{m.code}]</td>
                 <td className={cell}>{m.type === "OPENING" ? "Opening stock" : m.reason}{held ? ` (${m.qty})` : ""}{m.handed_over ? " (reserved stock)" : ""}{m.early ? " (sold before stock-in)" : ""}{m.counted !== undefined ? ` (counted ${m.counted}, register ${m.register})` : ""}</td>
                 <td className={cn(cell, "text-right")}>{out || held ? "" : m.qty}</td>

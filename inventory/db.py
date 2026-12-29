@@ -8,6 +8,8 @@ movement row (OPENING, IN or OUT), and the balance is always
 summed over the movements. That way the ledger and the current stock can
 never disagree.
 """
+import datetime as dt
+import json
 import os
 import re
 import sqlite3
@@ -170,6 +172,17 @@ CREATE TABLE IF NOT EXISTS reservation_log (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_reservation_log_seq ON reservation_log (reservation_id, seq);
 
+-- Changes an admin made to a stock entry: who, when, and the old and new values
+-- ("changes" is JSON: detail -> [old, new]). A row is never changed; it goes with its entry.
+CREATE TABLE IF NOT EXISTS movement_edits (
+    id          INTEGER PRIMARY KEY,
+    movement_id INTEGER NOT NULL REFERENCES movements(id) ON DELETE CASCADE,
+    edited_at   TEXT NOT NULL,
+    edited_by   TEXT NOT NULL,
+    changes     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_movement_edits_mov ON movement_edits (movement_id);
+
 -- Saved GST comparisons (see gst.py). counts and result are JSON; a row is never changed.
 CREATE TABLE IF NOT EXISTS gst_comparisons (
     id            INTEGER PRIMARY KEY,
@@ -203,8 +216,9 @@ EARLY_NOTE = "Sold before stock was entered"
 # Signed quantity: opening and stock in add, stock out subtracts.
 SIGNED = "CASE m.type WHEN 'OUT' THEN -m.qty ELSE m.qty END"
 
-# Was this stock out the collection of a reservation? Needs alias m.
-HANDED = "EXISTS (SELECT 1 FROM reservation_moves t WHERE t.movement_id = m.id) AS handed_over"
+# Was this stock out the collection of a reservation? Did an admin edit the entry? Needs alias m.
+HANDED = "EXISTS (SELECT 1 FROM reservation_moves t WHERE t.movement_id = m.id) AS handed_over, "\
+         "EXISTS (SELECT 1 FROM movement_edits e WHERE e.movement_id = m.id) AS edited"
 # Movement History also shows stock being reserved and released. Those rows have
 # types of their own and negative ids: they move no stock and go only with their reservation.
 HISTORY = """(SELECT id, product_id, date, type, qty, voucher_no, branch, party, note, created_at, '' AS executive
@@ -814,6 +828,101 @@ def _uncount(conn, movement_ids):
                  f"WHERE movement_id IN ({', '.join('?' * len(movement_ids))})", movement_ids)
 
 
+def edit_movement(conn, movement_id, values, by):
+    """Correct a saved entry (admin). `values` holds the details to change: date,
+    qty, reason, party, voucher_no, remarks. The product, branch and direction
+    never change. The old and new values are kept in movement_edits, in the
+    caller's transaction. Refused if it would take the product's ledger (further)
+    below zero. Returns the names of the details that changed."""
+    row = conn.execute(f"SELECT m.*, {HANDED} FROM movements m WHERE m.id = ?", (movement_id,)).fetchone()
+    if row is None:
+        raise StockError("Entry not found. It may have been deleted meanwhile.")
+    old = with_reason(row)
+    type_ = old["type"]
+    if old["reason"] == COUNT_REASON:
+        raise ValueError("A stock count can't be edited. Count the product again, or delete the entry.")
+    keys = ("date", "qty", "reason", "party", "voucher_no", "remarks")
+    new = {k: old[k] for k in keys}
+    for k in keys:
+        if values.get(k) is not None:
+            new[k] = str(values[k]).strip()
+    q = str(new["qty"])
+    if not (q.isascii() and q.isdecimal() and int(q) > 0):
+        raise ValueError("Quantity must be a whole number, 1 or more")
+    if len(q.lstrip("0")) > 7:
+        raise ValueError("That quantity is too large")
+    new["qty"] = int(q)
+    if new["date"] != old["date"]:
+        try:
+            new["date"] = dt.date.fromisoformat(new["date"]).isoformat()
+        except ValueError:
+            raise ValueError("Choose a valid date") from None
+        if new["date"] > dt.date.today().isoformat():
+            raise ValueError("The date can't be in the future")
+    changes = {k: [old[k], new[k]] for k in keys if new[k] != old[k]}
+    if not changes:
+        raise ValueError("Nothing was changed")
+    if type_ == "OPENING" and changes.keys() - {"date", "qty", "remarks"}:
+        raise ValueError("Only the date, quantity and remarks of opening stock can be changed")
+    if old["handed_over"] and changes.keys() & {"qty", "reason"}:
+        raise ValueError("This stock was reserved and handed over, so its quantity and reason can't be changed")
+    if type_ != "OPENING" and (new["reason"] or old["reason"]):
+        if new["reason"] not in REASONS[type_]:
+            raise ValueError("Choose why the stock is moving")
+        check_details(type_, new["reason"], new)
+    note = row["note"]
+    if changes.keys() & {"reason", "remarks"}:
+        if type_ == "OPENING":
+            note = new["remarks"] or "Opening stock"
+        elif new["reason"]:
+            mark = EARLY_NOTE if old["early"] else ""
+            note = make_note(type_, new["reason"], " · ".join(x for x in (mark, new["remarks"]) if x))
+        else:
+            note = new["remarks"]
+        # Remarks alone must not read back as a reason or a stock count.
+        if note.startswith(COUNT_REASON) or split_note(type_, note)[0] != new["reason"]:
+            raise ValueError("Start the remarks with another word")
+    branch = branch_of(row)
+    before = lowest_running(conn, row["product_id"], branch)
+    conn.execute("UPDATE movements SET date = ?, qty = ?, voucher_no = ?, party = ?, note = ? WHERE id = ?",
+                 (new["date"], new["qty"], new["voucher_no"], new["party"], note, movement_id))
+    if lowest_running(conn, row["product_id"], branch) < before:
+        raise StockError(f"Can't save: more stock would have gone out than there was at {branch}. "
+                         "Check the quantity and the date.")
+    conn.execute("INSERT INTO movement_edits (movement_id, edited_at, edited_by, changes) VALUES (?, ?, ?, ?)",
+                 (movement_id, dt.datetime.now().isoformat(sep=" ", timespec="seconds"), by,
+                  json.dumps(changes, ensure_ascii=False)))
+    return list(changes)
+
+
+def add_edits(conn, rows):
+    """Give each edited entry in `rows` its list of changes, newest first."""
+    edited = {r["id"]: r for r in rows if r["edited"]}
+    ids = list(edited)
+    for r in edited.values():
+        r["edits"] = []
+    for i in range(0, len(ids), BATCH):
+        chunk = ids[i:i + BATCH]
+        for e in conn.execute(f"SELECT * FROM movement_edits WHERE movement_id IN ({', '.join('?' * len(chunk))}) "
+                              "ORDER BY id DESC", chunk).fetchall():
+            edited[e["movement_id"]]["edits"].append(
+                {"at": e["edited_at"], "by": e["edited_by"], "changes": json.loads(e["changes"])})
+
+
+EDIT_LABELS = {"date": "Date", "qty": "Quantity", "reason": "Reason", "party": "Party",
+               "voucher_no": "Voucher / bill no", "remarks": "Remarks"}
+
+
+def edits_text(edits):
+    """The changes of an entry as text, for Excel."""
+    day = lambda d: dt.date.fromisoformat(d[:10]).strftime("%d-%m-%Y")   # noqa: E731
+    show = lambda k, v: "empty" if v == "" else day(v) if k == "date" else str(v)   # noqa: E731
+    return "; ".join(
+        f"{day(e['at'])} {e['at'][11:16]} by {e['by']}: "
+        + ", ".join(f"{EDIT_LABELS[k]} {show(k, old)} → {show(k, new)}" for k, (old, new) in e["changes"].items())
+        for e in edits)
+
+
 def delete_movement(conn, movement_id):
     row = conn.execute("SELECT * FROM movements WHERE id = ?", (movement_id,)).fetchone()
     if row is None:
@@ -959,7 +1068,9 @@ def list_movements(conn, date_from=None, date_to=None, product_id=None, type_=No
     rows = conn.execute(
         f"SELECT m.*, {HANDED}, p.code, p.description {base} ORDER BY m.date DESC, m.created_at DESC, m.id DESC LIMIT ? OFFSET ?",
         args + [limit, offset]).fetchall()
-    return {"total": total, "rows": [with_reason(r) for r in rows]}
+    rows = [with_reason(r) for r in rows]
+    add_edits(conn, rows)
+    return {"total": total, "rows": rows}
 
 
 def update_product(conn, product_id, description=None, brand=None, unit=None):
@@ -1057,6 +1168,7 @@ def with_reason(row):
     d["reason"], d["remarks"] = split_note(d["type"], d.get("note"))
     d["reason"] = RESERVE_REASON.get(d["type"], d["reason"])
     d["handed_over"] = bool(d.get("handed_over"))
+    d["edited"] = bool(d.get("edited"))
     if "branch" in d:
         d["branch"] = d["branch"] or DEFAULT_BRANCH
     # Sales made before their stock was entered carry a mark in the remarks:
@@ -1154,6 +1266,7 @@ def ledger(conn, product_id, date_from=None, date_to=None, type_=None, branch=No
         ):
             continue  # filtered out of the view, but still counted in the balance
         rows.append({**with_reason(m), "balance": running})
+    add_edits(conn, rows)
     return {
         "balance_bf": bf,
         "rows": rows,

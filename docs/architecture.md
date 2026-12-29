@@ -70,6 +70,7 @@ query must work on both.
 | `lib/branch.ts` | The branch an admin has chosen, and grouping branches by place |
 | `lib/notify.ts` | The pop-up after every action: `done(title, details)` and `failed(error)`. New actions use these |
 | `lib/update.ts` | Loads a published version by itself, unless work is unfinished |
+| `lib/fileFormats.json` | File types and column names of every upload, shown by `components/FilePick.tsx`. Change it together with `importers.py` or `gst.py` |
 | `lib/slimExcel.ts` | Leaves pictures and linked workbooks out of Excel files over 3 MB before a Settings import |
 | `lib/utils.ts` | Dates, numbers and class names |
 | `lib/qr.ts` | QR labels: found, choose, unknown or repeated read; `useTyped` for searches kept in the page address |
@@ -78,7 +79,7 @@ query must work on both.
 |---|---|---|
 | `/` | `Overview.tsx` | 001, 008 |
 | `/inventory` | `Inventory.tsx` | 001, 009, 011 |
-| `/inventory/:id` | `Product.tsx` | 001, 003 |
+| `/inventory/:id` | `Product.tsx`, with `components/EntryCard.tsx` | 001, 003, 015 |
 | `/stock-in`, `/stock-out` | `StockMovement.tsx` | 001, 003, 010 |
 | `/reservations` | `Reservations.tsx` | 003, 013 |
 | `/stock-count` | `StockCount.tsx` | 002 |
@@ -111,6 +112,7 @@ erDiagram
   stock_counts ||--o{ stock_count_items : "products counted"
   products ||--o{ stock_count_items : ""
   movements |o--o| stock_count_items : "adjustment"
+  movements ||--o{ movement_edits : "corrected by an admin"
   users ||--o{ sessions : "signed-in devices"
   users ||--o| view_only : "view only login"
   users ||--o| accounts_only : "accounts login"
@@ -124,6 +126,7 @@ erDiagram
 | `products` | Code (unique, any letter case), description, brand, unit |
 | `barcodes` | A barcode that is not the product code, and its product |
 | `movements` | **The stock.** Date, `OPENING`, `IN` or `OUT`, quantity, branch, party, voucher number, note |
+| `movement_edits` | Every correction of an entry: who, when, and old and new values as JSON. Deleted with its entry |
 | `branches` | Branch names, and which one is the default |
 | `branch_details` | Place (such as Kakkanad) and type (warehouse or store) of a branch, only for grouping the lists. Known branches are filled in once at start-up |
 | `saved_brands` | Brands the admin added to the list used by product import |
@@ -148,6 +151,8 @@ erDiagram
   Read it with `split_note()` and write it with `make_note()`. The first words "Stock
   count" mark a count, and "Sold before stock was entered" in the remarks marks "Sell
   anyway".
+- **Changing a movement** goes through `db.edit_movement()` only, which checks the balance
+  and records the old values in `movement_edits`. Product, branch and direction never change.
 - **Deleting a movement** goes through `db.delete_movement()` or
   `db.delete_movements()`, which also undo its link to a count or reservation.
 - **Reservation rows in Movement History** have negative ids. They are not movements
@@ -182,6 +187,7 @@ to one is adding `users.branch` to PC databases older than branches.
 | Add or edit a product, link a barcode | ✓ | ✓ | – |
 | Move or remove a barcode link | ✓ | – | – |
 | Opening stock, Excel imports | ✓ | – | – |
+| Correct a stock entry | ✓ | – | – |
 | Delete entries, counts, products or finished reservations | ✓ | – | – |
 | Users and branches | ✓ | – | – |
 | GST comparison and its history | ✓ | – | – |
@@ -227,11 +233,13 @@ A session ends after 12 hours without use, or 7 days.
 |---|---|
 | `tests/test_inventory.py` | Products, scanning, movements, ledger, counts, imports, Excel |
 | `tests/test_auth.py` | Sign-in, sessions, users |
+| `tests/test_edit_entry.py` | Correcting a stock entry: limits, below zero, record of changes |
 | `tests/test_branches.py` | Branch separation, roles, counts by rack, deleting |
 | `tests/test_gst.py` | GST comparison, and what an accounts login may reach |
 | `tests/test_reservations.py` | Reservations, report, history |
 | `tests/test_product_import.py` | Product import by brand, the brand list, deleting a brand's products |
 | `tests/test_price_lists.py` | Price lists in any format, removing a brand |
+| `tests/test_file_formats.py` | The file formats shown at each upload are the ones the server really reads |
 | `tests/test_labels.py` | QR labels, whole and damaged |
 | `tests/test_screens.py` | Rules checked in the source of the screens: pop-ups, search boxes, wording |
 | `tests/test_docs.py` | These documents: every file, table, screen and spec is listed, and links work |

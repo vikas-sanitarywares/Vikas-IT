@@ -64,11 +64,11 @@ export default function GstComparePage() {
           <div className="grid gap-4 p-4 lg:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-1.5">
               <div className="text-[13px] font-medium">1. Official GST listing</div>
-              <FilePick file={official} onFile={pick(setOfficial)} hint="The GSTR-2B Excel file from the GST website" />
+              <FilePick file={official} onFile={pick(setOfficial)} format="gstOfficial" />
             </div>
             <div className="flex min-w-0 flex-col gap-1.5">
               <div className="text-[13px] font-medium">2. Our GST Input Listing</div>
-              <FilePick file={own} onFile={pick(setOwn)} hint="Vikas Sanitary Stores, Branch: All" />
+              <FilePick file={own} onFile={pick(setOwn)} format="gstOwn" />
             </div>
           </div>
           <label className="flex cursor-pointer items-start gap-2.5 px-4 pb-4 text-[13px]">

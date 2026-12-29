@@ -42,3 +42,16 @@ def test_wording_is_select_not_tick():
     root = SRC.parent.parent
     files = [*SRC.rglob("*.ts*"), *(root / "inventory").glob("*.py")]
     assert [p.name for p in files if re.search(r"\b(un)?tick(s|ed|ing)?\b", p.read_text(encoding="utf-8"), re.IGNORECASE)] == []
+
+
+def test_the_product_ledger_shows_the_branch_and_opens_a_card():
+    s = (SRC / "pages" / "Product.tsx").read_text(encoding="utf-8")
+    assert s.count("<TD className=\"font-medium\">{r.branch}</TD>") == 1 and "<EntryCard" in s
+    assert "aria-expanded" not in s
+
+
+def test_an_edit_is_confirmed_before_it_is_saved():
+    s = (SRC / "components" / "EntryCard.tsx").read_text(encoding="utf-8")
+    assert "onSubmit={ask}" in s and s.count("onClick={save}") == 1 and s.count("api.editMovement(") == 1
+    assert "You are changing the stock quantity of" in s
+    assert (SRC / "pages" / "History.tsx").read_text(encoding="utf-8").count("<EditLines m={m} />") == 2

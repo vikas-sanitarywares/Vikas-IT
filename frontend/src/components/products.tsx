@@ -3,8 +3,8 @@ import * as React from "react";
 import { ScanInput } from "@/components/ScanInput";
 import { ArrowDownToLine, ArrowUpFromLine, BookmarkCheck, BookmarkX, Search, ScanBarcode, Link2, Plus, X } from "lucide-react";
 import { done, failed } from "@/lib/notify";
-import { api, ApiError, type Movement, type Product } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { api, ApiError, type Movement, type MovementDetails, type MovementEdit, type Product } from "@/lib/api";
+import { cn, fmtDate, fmtTime } from "@/lib/utils";
 import { isLabel, NO_ENTER, useQr } from "@/lib/qr";
 import { QrChoices } from "./QrChoices";
 import { useProduct, useRefreshStock } from "@/lib/queries";
@@ -32,7 +32,36 @@ export function StockBadge({ balance }: { balance: number }) {
   );
 }
 
-export function ReasonText({ m }: { m: Pick<Movement, "type" | "reason" | "early" | "counted" | "handed_over"> }) {
+export const EDIT_LABELS: Record<keyof MovementDetails, string> = {
+  date: "Date", qty: "Quantity", reason: "Reason", party: "Party", voucher_no: "Voucher / bill no", remarks: "Remarks",
+};
+export const editValue = (k: string, v: string | number) => (v === "" ? "empty" : k === "date" ? fmtDate(String(v)) : String(v));
+
+/** What was changed in one edit: "Quantity 3 → 5, Party A → B". */
+export function EditChanges({ changes }: { changes: MovementEdit["changes"] }) {
+  const keys = (Object.keys(EDIT_LABELS) as (keyof MovementDetails)[]).filter((k) => changes[k]);
+  return <>{keys.map((k, i) => <React.Fragment key={k}>{i > 0 && ", "}{EDIT_LABELS[k]} {editValue(k, changes[k]![0])} → <b className="font-semibold">{editValue(k, changes[k]![1])}</b></React.Fragment>)}</>;
+}
+
+/** The edits of an entry as lines under its row in Movement History, on screen and printed. */
+export function EditLines({ m }: { m: Pick<Movement, "edits"> }) {
+  return <>{m.edits?.map((e, i) => (
+    <span key={i} className="mt-0.5 block break-words text-[12px] text-amber-800 print:text-[10px] print:text-black">
+      Edited {fmtDate(e.at)} {fmtTime(e.at)} by {e.by}: <EditChanges changes={e.changes} />
+    </span>
+  ))}</>;
+}
+
+export function EditedBadge() {
+  return <Badge title="An admin corrected this entry. Its card on the product page shows what was changed">Edited</Badge>;
+}
+
+export function ReasonText({ m }: { m: Pick<Movement, "type" | "reason" | "early" | "counted" | "handed_over" | "edited"> }) {
+  if (!m.edited) return <ReasonBadge m={m} />;
+  return <span className="inline-flex flex-wrap items-center gap-1"><ReasonBadge m={m} /><EditedBadge /></span>;
+}
+
+function ReasonBadge({ m }: { m: Pick<Movement, "type" | "reason" | "early" | "counted" | "handed_over"> }) {
   if (m.type === "OPENING") return <Badge tone="blue">Opening stock</Badge>;
   if (m.reason === "Stock count") {
     return (

@@ -46,6 +46,10 @@ Excel.
    = opening + in − out for the chosen dates and branch.
 2. **Given** filters in Movement History, **When** Print or Excel is used, **Then**
    every matching movement is included, oldest first.
+3. **Given** a product's ledger, **Then** every entry shows its branch in the list, without
+   opening it (since 2026-12-28).
+4. **Given** a ledger entry, **When** it is clicked, **Then** its details open in a card; the
+   list itself does not expand (since 2026-12-28). An admin can correct it there (spec 015).
 
 ### User Story 3 - Branches and roles (Priority: P1)
 
@@ -91,6 +95,8 @@ mappings.
 - **FR-005**: Dates MUST be India time.
 - **FR-006**: Every action (add, change, delete, save, import, download, sign in or out)
   MUST end with a pop-up saying what was done, or why it failed.
+- **FR-007**: Every file upload in the system MUST show the file types, column names (required or optional) and an
+  example of each, before a file is chosen (`frontend/src/lib/fileFormats.json`; added 2026-12-29).
 
 ### Key Entities
 

@@ -1,0 +1,80 @@
+{
+  "products": {
+    "types": [".xlsx", ".xlsm", ".xlsb", ".csv"],
+    "layout": "One product in each row, under one row of column names. Price lists from the company work as they are.",
+    "columns": [
+      { "name": "Code", "required": true, "about": "Product code, as scanned. Also read as Code number, Product code, Item code or Short", "example": "CS-1001" },
+      { "name": "Description", "required": true, "about": "Product name. Also read as Product description, Item name or Name", "example": "Wall mixer" },
+      { "name": "Brand", "required": false, "about": "Only if the file has several brands; rows of other brands are left out. Also read as Make", "example": "Kohler" }
+    ],
+    "notes": ["Other columns, such as MRP, are ignored.", "Stock is not changed by this file."]
+  },
+  "opening": {
+    "types": [".xlsx", ".xlsm", ".xlsb"],
+    "layout": "One product in each row, under one row of column names.",
+    "columns": [
+      { "name": "Code", "required": true, "about": "Product code, as in the product list", "example": "CS-1001" },
+      { "name": "Qty", "required": true, "about": "Opening quantity, numbers only. An empty cell counts as 0", "example": 12 }
+    ],
+    "notes": ["Codes not found in the product list are skipped and listed afterwards.", "The date is chosen below, not read from the file."]
+  },
+  "ledger": {
+    "types": [".xlsx", ".xlsm", ".xlsb"],
+    "layout": "The Stock Ledger report of one product, on the first sheet, with one movement in each row.",
+    "top": { "about": "Above the column names, in the first 10 rows, one cell must have the product with its code in square brackets:", "example": "Product: Wall mixer [CS-1001]" },
+    "columns": [
+      { "name": "SNo", "required": true, "about": "1, 2, 3… Rows without a number are not read", "example": 1 },
+      { "name": "Date", "required": true, "about": "Day-month-year", "example": "01-04-2026" },
+      { "name": "Voucher No", "required": true, "about": "Bill number; can be empty", "example": "PV-20" },
+      { "name": "Branch", "required": true, "about": "Not used: entries go to the branch you are viewing", "example": "Ernakulam" },
+      { "name": "Party", "required": true, "about": "Supplier or customer; can be empty", "example": "Raj Traders" },
+      { "name": "SKU", "required": true, "about": "Write Balance b/f in the opening stock row; anything else is a normal movement", "example": "CS-1001" },
+      { "name": "Receipts Quantity", "required": true, "about": "Stock in; empty if none", "example": 12 },
+      { "name": "Issues Quantity", "required": true, "about": "Stock out; empty if none", "example": "" }
+    ],
+    "notes": ["The product must already be in the product list.", "Balance b/f becomes the opening stock."]
+  },
+  "barcodes": {
+    "types": [".xlsx", ".xlsm", ".xlsb"],
+    "layout": "One barcode in each row, under one row of column names.",
+    "columns": [
+      { "name": "Barcode", "required": true, "about": "The number on the box. Format this column as Text, so Excel does not change long numbers", "example": "8901234567890" },
+      { "name": "Product code", "required": true, "about": "The product it belongs to, as in the product list", "example": "CS-1001" }
+    ],
+    "notes": ["Product codes and pack barcodes (2P…) scan without a link; list only the exceptions."]
+  },
+  "gstOfficial": {
+    "types": [".xlsx", ".xlsm"],
+    "layout": "The GSTR-2B Excel file from the GST website, exactly as downloaded. You don't need to prepare it. Its B2B and Cr Nt tabs must have these columns:",
+    "columns": [
+      { "name": "GSTIN of supplier", "required": true, "about": "", "example": "32AAAAA0000A1Z5" },
+      { "name": "Invoice number", "required": true, "about": "Note number on the Cr Nt tab", "example": "INV-101" },
+      { "name": "Invoice Date", "required": true, "about": "Day/month/year. Note date on the Cr Nt tab", "example": "05/11/2026" },
+      { "name": "Taxable Value", "required": true, "about": "", "example": 1000 },
+      { "name": "Integrated Tax", "required": true, "about": "", "example": 0 },
+      { "name": "Central Tax", "required": true, "about": "", "example": 90 },
+      { "name": "State/UT Tax", "required": true, "about": "", "example": 90 },
+      { "name": "Trade/Legal name", "required": false, "about": "Supplier name, shown in the result", "example": "Raj Traders" },
+      { "name": "Note type", "required": false, "about": "Cr Nt tab only: Credit Note or Debit Note", "example": "" },
+      { "name": "Supply Attract Reverse Charge", "required": false, "about": "Yes or No", "example": "No" }
+    ],
+    "notes": ["Other tabs and columns are ignored."]
+  },
+  "gstOwn": {
+    "types": [".xlsx", ".xlsm"],
+    "layout": "The GST Input Listing from your billing software, for the same month and with Branch: All. One bill in each row.",
+    "columns": [
+      { "name": "PartyGSTIN", "required": true, "about": "GSTIN of the supplier", "example": "32AAAAA0000A1Z5" },
+      { "name": "Supplier Bill No", "required": true, "about": "As printed on the supplier's bill", "example": "INV-101" },
+      { "name": "Supplier Bill Date", "required": true, "about": "Day-month-year", "example": "05-11-2026" },
+      { "name": "Taxable Value", "required": true, "about": "Returns with a minus", "example": 1000 },
+      { "name": "IGST", "required": true, "about": "", "example": 0 },
+      { "name": "CGST", "required": true, "about": "", "example": 90 },
+      { "name": "SGST", "required": true, "about": "", "example": 90 },
+      { "name": "Party Account", "required": false, "about": "Supplier name, shown in the result", "example": "Raj Traders" },
+      { "name": "Voucher No", "required": false, "about": "Your own entry number", "example": "PV-20" },
+      { "name": "Branch", "required": false, "about": "", "example": "Ernakulam" }
+    ],
+    "notes": ["Other columns are ignored."]
+  }
+}

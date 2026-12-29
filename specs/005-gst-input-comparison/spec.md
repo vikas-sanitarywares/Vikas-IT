@@ -138,6 +138,7 @@ suppliers. Keeping results in the system is [006](../006-gst-comparison-history/
   sign-in details.
 - **FR-009**: The uploaded sheets MUST NOT be saved in the system, comparing alone MUST NOT
   save anything, and stock MUST NOT change. (A result is kept only as described in 006.)
+- **FR-010**: Both file boxes MUST show the columns their file needs (see FR-007 of spec 001).
 
 ### Key Entities
 
