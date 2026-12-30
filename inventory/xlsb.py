@@ -4,10 +4,14 @@ openpyxl can't open this format. Only values are read: no formulas, styles or
 pictures. The file is a zip of parts made of records: a type, a length, data."""
 import re
 import struct
-import xml.etree.ElementTree as ET
 import zipfile
 
+import defusedxml.ElementTree as ET
+
 ROW, CELLS = 0, range(1, 12)
+ROWS, COLUMNS = 1_048_576, 16_384   # the most Excel has
+MAX_CELLS = 10_000_000
+TOO_LARGE = "This Excel file is too large. Delete the rows, columns and sheets that aren't needed and try again."
 SHARED, SHEET = 19, 156
 
 
@@ -72,6 +76,8 @@ def _rows(data, shared):
     for kind, d in _records(data):
         if kind == ROW:
             r, = struct.unpack_from("<I", d, 0)
+            if r >= ROWS:
+                raise ValueError(TOO_LARGE)
             while len(rows) <= r:
                 rows.append([])
             cur = rows[r]
@@ -79,9 +85,13 @@ def _rows(data, shared):
             v = _value(kind, d, shared)
             if v is not None:
                 c, = struct.unpack_from("<I", d, 0)
+                if c >= COLUMNS:
+                    raise ValueError(TOO_LARGE)
                 cur.extend([None] * (c + 1 - len(cur)))
                 cur[c] = v
     width = max(map(len, rows), default=0)
+    if width * len(rows) > MAX_CELLS:
+        raise ValueError(TOO_LARGE)
     return [tuple(r) + (None,) * (width - len(r)) for r in rows]
 
 

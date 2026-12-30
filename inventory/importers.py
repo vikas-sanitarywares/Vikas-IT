@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 import openpyxl
+from defusedxml import DefusedXmlException
 from openpyxl.utils.exceptions import InvalidFileException
 
 from . import db, xlsb
@@ -65,10 +66,27 @@ def _to_int(v):
     return int(round(float(v)))
 
 
+MAX_UNPACKED = 200 * 1024 * 1024   # a real price list unpacks to a few MB
+MAX_CELLS, TOO_LARGE = xlsb.MAX_CELLS, xlsb.TOO_LARGE
+
+
+def check_unpacked(data):
+    """A small file can unpack to one that fills the server's memory: look before unpacking.
+    Pictures don't count, they are never read."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            size = sum(i.file_size for i in z.infolist() if not i.filename.startswith("xl/media/"))
+    except (zipfile.BadZipFile, ValueError, OSError):
+        return   # opening it says what is wrong
+    if size > MAX_UNPACKED:
+        raise ValueError(TOO_LARGE)
+
+
 def _sheets(data):
     """The visible sheets of an uploaded workbook, the one it was saved on first:
     [(name, a function that reads its rows)]. A CSV file is one sheet without a name."""
     if data[:2] == b"PK":
+        check_unpacked(data)
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 binary = "xl/workbook.bin" in z.namelist()
@@ -78,7 +96,8 @@ def _sheets(data):
                 wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True, keep_links=False)
                 found = [(ws.title, lambda ws=ws: _rows(ws)) for ws in
                          sorted(wb.worksheets, key=lambda ws: ws is not wb.active) if ws.sheet_state == "visible"]
-        except (zipfile.BadZipFile, InvalidFileException, KeyError, IndexError, struct.error, ET.ParseError):
+        except (zipfile.BadZipFile, InvalidFileException, KeyError, IndexError, TypeError, AttributeError,
+                struct.error, ET.ParseError, DefusedXmlException, SyntaxError):
             raise ValueError("This Excel file can't be opened. Save it again as .xlsx and try once more.") from None
         if not found:
             raise ValueError("This Excel file has no sheet with data")
@@ -103,10 +122,16 @@ def _rows(ws):
 
 
 def _even(rows):
-    """Every row as long as the longest one."""
-    rows = [tuple(r) for r in rows]
-    width = max(map(len, rows), default=0)
-    return [r + (None,) * (width - len(r)) for r in rows]
+    """Every row as long as the longest one, without the empty cells and rows at the end."""
+    out, width, last = [], 0, 0
+    for n, r in enumerate(rows, start=1):
+        end = next((i for i in range(len(r), 0, -1) if r[i - 1] is not None), 0)
+        out.append(tuple(r[:end]))
+        if end:
+            width, last = max(width, end), n
+    if width * last > MAX_CELLS:
+        raise ValueError(TOO_LARGE)
+    return [r + (None,) * (width - len(r)) for r in out[:last]]
 
 
 def _read(data, wanted, likely=None):

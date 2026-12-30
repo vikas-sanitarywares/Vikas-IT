@@ -136,6 +136,7 @@ erDiagram
 | `reservation_moves` | Which stock out collected which reservation |
 | `reservation_log` | Every reserve and release, for Movement History |
 | `users`, `sessions` | Accounts and signed-in devices |
+| `sign_in_attempts` | Recent password tries, as a hash of the username or internet address; deleted after an hour |
 | `view_only`, `accounts_only` | Which accounts have the View only or Accounts role |
 | `gst_comparisons` | Saved GST comparisons: month, file names, who and when, and the whole result as JSON. Never updated; not linked to stock |
 
@@ -203,6 +204,13 @@ The check runs on the server before every `/api/` request, in `auth.py`:
   from their account, never from what the browser sends. `need_branch()` refuses to
   record stock when no branch is chosen.
 
+**Protections:** every answer has a Content-Security-Policy (only the site's own files), and can't be
+shown inside another website (`PROTECTION` in `app.py`; `vercel.json` repeats it for the static
+pages, and a test keeps them equal). API answers are never cached. Text people typed is never a
+formula in an Excel download (`excel_file`). Uploaded files are measured before they are unpacked
+(`check_unpacked`). The online database connection must be encrypted (`ssl_mode`). Wrong passwords
+are counted in `sign_in_attempts`, so the limit holds across all copies of the online server.
+
 **Sign-in:** passwords are stored as salted hashes. The browser holds a random session
 token in a cookie that page scripts can't read, and the database holds only its hash.
 A session ends after 12 hours without use, or 7 days.
@@ -240,6 +248,7 @@ A session ends after 12 hours without use, or 7 days.
 | `tests/test_product_import.py` | Product import by brand, the brand list, deleting a brand's products |
 | `tests/test_price_lists.py` | Price lists in any format, removing a brand |
 | `tests/test_file_formats.py` | The file formats shown at each upload are the ones the server really reads |
+| `tests/test_security.py` | Attacks: permissions of every route for every role, injection, password guessing, dangerous files, browser protections. A new route must be added to its list on purpose |
 | `tests/test_labels.py` | QR labels, whole and damaged |
 | `tests/test_screens.py` | Rules checked in the source of the screens: pop-ups, search boxes, wording |
 | `tests/test_docs.py` | These documents: every file, table, screen and spec is listed, and links work |

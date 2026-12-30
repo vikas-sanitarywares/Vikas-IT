@@ -54,6 +54,10 @@ One login shared by many people that can only look at products and stock.
 - **FR-001**: Role checks MUST be made on the server, not only on the screens.
 - **FR-002**: A view only account MUST be limited to a fixed list of allowed requests.
 - **FR-003**: Every deletion MUST ask for confirmation first.
+- **FR-004**: Wrong passwords MUST be limited per username and per internet address, on every copy of the server
+  together, also when changing one's own password (added 2026-12-30).
+- **FR-005**: A new password MUST NOT be the username or a common word with digits (added 2026-12-30).
+- **FR-006**: Before signing in, the site MUST NOT show branch names or whether a username exists (added 2026-12-30).
 
 ### Key Entities
 

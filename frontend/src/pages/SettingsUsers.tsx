@@ -112,7 +112,7 @@ export function MyAccount() {
             <Input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required />
           </Field>
           <Button type="submit" disabled={busy || !current || next.length < 8 || next !== again}>Change password</Button>
-          <p className="w-full text-[12px] text-slate-500">At least 8 characters.</p>
+          <p className="w-full text-[12px] text-slate-500">At least 8 characters, and not an easy one like vikas123.</p>
           {error && <Callout tone="error" className="w-full">{error}</Callout>}
         </form>
       </Card>
@@ -248,7 +248,7 @@ function AddUserDialog({ open, onOpenChange, onSaved }: { open: boolean; onOpenC
             <div className="grid grid-cols-2 gap-3">
               <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="e.g. Ravi" /></Field>
               <Field label="Username"><Input value={username} onChange={(e) => setUsername(e.target.value)} required autoComplete="off" /></Field>
-              <Field label="Password" hint="At least 8 characters."><Input type="text" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} autoComplete="new-password" /></Field>
+              <Field label="Password" hint="At least 8 characters, and not an easy one like vikas123."><Input type="text" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} autoComplete="new-password" /></Field>
               <Field label="Role"><Select ariaLabel="Role" value={role} onValueChange={(v) => setRole(v as Role)} options={ROLE_OPTIONS} /></Field>
               <BranchField role={role} value={branch} onChange={setBranch} />
             </div>

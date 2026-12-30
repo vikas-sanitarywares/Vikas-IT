@@ -23,8 +23,32 @@ SHOP_NAME = os.environ.get("SHOP_NAME", "Vikas Sanitary Stores")
 SHOP_PLACE = os.environ.get("SHOP_PLACE", "Ernakulam")
 # Raised whenever the API changes. The web page compares it with its own and
 # asks for a restart if the running server is older than the page.
-API_VERSION = 19
+API_VERSION = 20
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+
+# Sent with everything. Pages may only load their own files and can't be shown
+# inside another website. vercel.json repeats these for the online pages.
+PROTECTION = {
+    "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+                               "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+}
+
+
+def excel_file(wb):
+    """The workbook as a file to send. Text people typed is never run as a formula."""
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
 
 
 def create_app(db_path=None):
@@ -69,6 +93,14 @@ def create_app(db_path=None):
 
     auth.register(app, conn, SHOP_NAME, SHOP_PLACE)
 
+    @app.after_request
+    def _protect(resp):
+        for k, v in PROTECTION.items():
+            resp.headers.setdefault(k, v)
+        if request.path.startswith("/api/"):
+            resp.headers["Cache-Control"] = "no-store"   # stock data isn't left in a shared computer's browser
+        return resp
+
     @app.teardown_appcontext
     def _close(_exc):
         c = g.pop("conn", None)
@@ -84,7 +116,12 @@ def create_app(db_path=None):
         return jsonify(error=str(e)), 400
 
     def body():
-        return request.get_json(force=True, silent=True) or {}
+        b = request.get_json(force=True, silent=True)
+        return b if isinstance(b, dict) else {}
+
+    def number(name, default, most):
+        """A limit or offset from the address, never negative or without end."""
+        return max(0, min(int(request.args.get(name, default)), most))
 
     def branch():
         """The branch this request works in (None = all branches, admin only)."""
@@ -135,7 +172,7 @@ def create_app(db_path=None):
                        moved_today=db.today_totals(conn(), today, b),
                        stock=db.units_in_stock(conn(), b),
                        reserved={"units": sum(held.values()), "products": len(held)},
-                       recent=db.list_movements(conn(), limit=int(request.args.get("limit", 8)), branch=b)["rows"],
+                       recent=db.list_movements(conn(), limit=number("limit", 8, 100), branch=b)["rows"],
                        waiting=db.waiting_for_stock_in(conn(), b))
 
     @app.get("/api/waiting")
@@ -162,8 +199,8 @@ def create_app(db_path=None):
     def products():
         rows = db.search_products(
             conn(), request.args.get("q", ""),
-            limit=min(int(request.args.get("limit", 100)), 50000),
-            offset=int(request.args.get("offset", 0)),
+            limit=number("limit", 100, 50000),
+            offset=number("offset", 0, 10**9),
             in_stock_only=request.args.get("in_stock") == "1",
             stock=request.args.get("stock") or None,
             branch=branch(),
@@ -257,7 +294,7 @@ def create_app(db_path=None):
         return jsonify(db.list_movements(
             conn(), a.get("from") or None, a.get("to") or None,
             int(a["product_id"]) if a.get("product_id") else None, a.get("type") or None,
-            a.get("q", ""), min(int(a.get("limit", 50)), 5000), int(a.get("offset", 0)), branch()))
+            a.get("q", ""), number("limit", 50, 5000), number("offset", 0, 10**9), branch()))
 
     @app.get("/api/movements.xlsx")
     def movements_xlsx():
@@ -308,9 +345,7 @@ def create_app(db_path=None):
             row[0].number_format = "DD-MM-YYYY"
         for col, w in zip("ABCDEFGHIJKLM", (6, 12, 12, 12, 28, 16, 40, 26, 12, 12, 34, 12, 60)):
             ws.column_dimensions[col].width = w
-        buf = io.BytesIO()
-        wb.save(buf)
-        buf.seek(0)
+        buf = excel_file(wb)
         name = f"Movement History {branch() or 'All branches'}" + (f" {f} to {t}" if f and t else "")
         return send_file(buf, as_attachment=True, download_name=f"{name}.xlsx",
                          mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -481,9 +516,7 @@ def create_app(db_path=None):
                 cell.number_format = "DD-MM-YYYY"
         for col, w in zip("ABCDEFGHIJKLMN", (6, 20, 26, 13, 14, 13, 16, 40, 18, 12, 11, 13, 20, 26)):
             ws.column_dimensions[col].width = w
-        buf = io.BytesIO()
-        wb.save(buf)
-        buf.seek(0)
+        buf = excel_file(wb)
         return send_file(buf, as_attachment=True,
                          download_name=f"Stock Reservation Report {branch() or 'All branches'}.xlsx",
                          mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -532,7 +565,7 @@ def create_app(db_path=None):
     def stock_count_history():
         a = request.args
         return jsonify(counts.history(conn(), branch(), a.get("from", ""), a.get("to", ""), a.get("q", ""),
-                                      int(a.get("page", 1))))
+                                      max(1, number("page", 1, 10**6))))
 
     @app.get("/api/stock-counts/<int:cid>")
     def stock_count_detail(cid):
@@ -550,7 +583,7 @@ def create_app(db_path=None):
 
     @app.get("/api/movements/recent")
     def recent():
-        rows = db.recent_movements(conn(), int(request.args.get("limit", 30)),
+        rows = db.recent_movements(conn(), number("limit", 30, 1000),
                                    request.args.get("type") or None, branch())
         return jsonify([dict(r) for r in rows])
 
@@ -729,9 +762,7 @@ def create_app(db_path=None):
         for col, w in zip("ABCDEFGHI", (6, 12, 12, 12, 40, 12, 12, 12, 10)):
             ws.column_dimensions[col].width = w
         ws["A4"].alignment = Alignment(wrap_text=False)
-        buf = io.BytesIO()
-        wb.save(buf)
-        buf.seek(0)
+        buf = excel_file(wb)
         return send_file(buf, as_attachment=True,
                          download_name=f"Stock Ledger {p['code']} {branch() or 'All branches'}.xlsx",
                          mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

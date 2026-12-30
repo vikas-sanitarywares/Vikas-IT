@@ -82,6 +82,13 @@ CREATE TABLE IF NOT EXISTS accounts_only (
     user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS sign_in_attempts (
+    id       BIGSERIAL PRIMARY KEY,
+    key_hash TEXT NOT NULL,
+    tried_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_sign_in_attempts ON sign_in_attempts(key_hash, tried_at);
+
 CREATE TABLE IF NOT EXISTS branches (
     id         BIGSERIAL PRIMARY KEY,
     name       TEXT NOT NULL,
@@ -226,7 +233,8 @@ CREATE TABLE IF NOT EXISTS gst_comparisons (
 -- as the owner, which this does not limit.
 DO $$ DECLARE t regclass; BEGIN
     FOR t IN SELECT oid FROM pg_class WHERE NOT relrowsecurity AND oid IN
-        ('stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass, 'view_only'::regclass,
+        ('products'::regclass, 'barcodes'::regclass, 'movements'::regclass, 'users'::regclass, 'sessions'::regclass,
+         'branches'::regclass, 'sign_in_attempts'::regclass, 'stock_takings'::regclass, 'stock_counts'::regclass, 'stock_count_items'::regclass, 'view_only'::regclass,
          'accounts_only'::regclass, 'gst_comparisons'::regclass, 'branch_details'::regclass, 'saved_brands'::regclass, 'removed_brands'::regclass, 'movement_edits'::regclass,
          'reservations'::regclass, 'reservation_moves'::regclass, 'reservation_log'::regclass) LOOP
         EXECUTE 'ALTER TABLE ' || t || ' ENABLE ROW LEVEL SECURITY';
@@ -238,7 +246,7 @@ END $$;
 ID_TABLES = {"products", "movements", "users", "sessions", "branches",
              "stock_takings", "stock_counts", "stock_count_items",
              "reservations", "reservation_moves", "reservation_log", "gst_comparisons",
-             "movement_edits"}
+             "movement_edits", "sign_in_attempts"}
 _INSERT = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.IGNORECASE)
 
 
@@ -308,6 +316,14 @@ class Cursor:
         return iter(self.fetchall())
 
 
+def ssl_mode(url):
+    """Never fall back to an unencrypted connection, except to this computer."""
+    import psycopg
+    set_ = psycopg.conninfo.conninfo_to_dict(url)
+    local = set_.get("host", "") in ("", "localhost", "127.0.0.1", "::1")
+    return {} if local or "sslmode" in set_ else {"sslmode": "require"}
+
+
 class Connection:
     is_pg = True
 
@@ -318,7 +334,7 @@ class Connection:
 
     def _open(self):
         import psycopg
-        self._conn = psycopg.connect(self.url, autocommit=True, prepare_threshold=None,
+        self._conn = psycopg.connect(self.url, **ssl_mode(self.url), autocommit=True, prepare_threshold=None,
                                      cursor_factory=psycopg.ClientCursor, connect_timeout=10)
 
     @property

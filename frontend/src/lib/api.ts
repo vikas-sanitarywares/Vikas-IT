@@ -4,7 +4,7 @@ import { BAD_BRANCH_EVENT, useBranchStore } from "./branch";
 import { slimExcel } from "./slimExcel";
 
 /** Must match API_VERSION in inventory/app.py. */
-export const EXPECTED_API_VERSION = 19;
+export const EXPECTED_API_VERSION = 20;
 
 export type Direction = "IN" | "OUT";
 /** RESERVED / RELEASED appear in Movement History only: they move no stock. */

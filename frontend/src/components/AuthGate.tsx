@@ -249,7 +249,7 @@ function SetupScreen({ shop, needsCode, onDone }: { shop: string; needsCode: boo
         <Field label="Username">
           <Input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" className="h-10" required />
         </Field>
-        <Field label="Password" hint="At least 8 characters.">
+        <Field label="Password" hint="At least 8 characters, and not an easy one like vikas123.">
           <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required minLength={8} />
         </Field>
         <Field label="Password again">

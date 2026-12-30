@@ -1,6 +1,6 @@
 """Sign-in, user accounts and server-side sessions.
 
-Two new tables only (users, sessions); the stock tables are not touched.
+Its own tables only (see SCHEMA); the stock tables are not touched.
 
 - Passwords are stored as salted hashes (werkzeug), never as text.
 - A session is a random token in an HttpOnly cookie. Only its SHA-256 is
@@ -62,6 +62,12 @@ CREATE TABLE IF NOT EXISTS view_only (
 CREATE TABLE IF NOT EXISTS accounts_only (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS sign_in_attempts (
+    id       INTEGER PRIMARY KEY,
+    key_hash TEXT NOT NULL,
+    tried_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_sign_in_attempts ON sign_in_attempts(key_hash, tried_at);
 """
 
 
@@ -87,6 +93,10 @@ COOKIE = "sr_session"
 IDLE = dt.timedelta(hours=float(os.environ.get("SESSION_IDLE_HOURS", 12)))
 MAX_AGE = dt.timedelta(days=float(os.environ.get("SESSION_MAX_DAYS", 7)))
 MIN_PASSWORD = 8
+# The first ones anybody tries: these words with only digits or signs around them.
+EASY_WORDS = {"password", "passwort", "qwerty", "qwertyuiop", "asdfghjkl", "welcome", "admin", "administrator", "letmein",
+              "iloveyou", "abc", "abcd", "abcdef", "abcdefgh", "vikas", "vikassanitary", "vikassanitarystores", "ernakulam",
+              "kakkanad", "kerala", "india", "kohler", "jaquar", "cera"}
 # Staff may not use these (method, path prefix).
 ADMIN_ONLY = [
     ("POST", "/api/import/"), ("POST", "/api/opening"), ("DELETE", "/api/movements/"), ("PATCH", "/api/movements/"),
@@ -137,9 +147,16 @@ def _hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def check_password(pw):
-    if len(pw or "") < MIN_PASSWORD:
+def check_password(pw, username=""):
+    """For a new password. Existing ones are not checked again."""
+    pw = str(pw or "")
+    if len(pw) < MIN_PASSWORD:
         raise AuthError(f"Password must be at least {MIN_PASSWORD} characters")
+    word = re.sub(r"[\W\d_]", "", pw.lower())
+    if not word and len(pw) < 12:
+        raise AuthError("This password is too easy to guess. Use letters as well as numbers.")
+    if len(set(pw)) < 4 or word in EASY_WORDS or word == re.sub(r"[\W\d_]", "", (username or "").lower()) != "":
+        raise AuthError("This password is too easy to guess. Use a few unrelated words, for example.")
 
 
 # ------------------------------------------------------------------- users
@@ -185,7 +202,7 @@ def create_user(conn, username, name, password, role="staff", branch=""):
     if role not in ROLES:
         raise AuthError(BAD_ROLE)
     branch = _staff_branch(role, branch)
-    check_password(password)
+    check_password(password, username)
     if conn.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", (username,)).fetchone():
         raise AuthError(f"The username {username} is already taken")
     cur = conn.execute(
@@ -229,7 +246,7 @@ def update_user(conn, user_id, name=None, role=None, active=None, password=None,
         if not active:
             end_sessions(conn, user_id)
     if password is not None:
-        check_password(password)
+        check_password(password, u["username"])
         conn.execute("UPDATE users SET password_hash = ? WHERE id = ?",
                      (generate_password_hash(password), user_id))
         end_sessions(conn, user_id)  # a reset signs the user out everywhere
@@ -306,40 +323,57 @@ def list_sessions(conn, user_id=None):
 
 # ------------------------------------------------------- sign-in throttling
 
-class Throttle:
-    """After 5 wrong passwords for a username, wait a minute (kept in memory)."""
+# Wrong passwords allowed: (how many, in how many seconds). Kept in the database,
+# because online each request may reach another copy of the server.
+PER_NAME = (5, 60)
+PER_PLACE = (30, 15 * 60)   # one internet address, any username
+KEEP_ATTEMPTS = 60 * 60
 
-    def __init__(self, limit=5, window=60):
-        self.limit, self.window, self.fails, self.lock = limit, window, {}, threading.Lock()
 
-    def wait(self, key):
-        with self.lock:
-            hits = [t for t in self.fails.get(key, []) if time.time() - t < self.window]
-            self.fails[key] = hits
-            return int(self.window - (time.time() - hits[0])) + 1 if len(hits) >= self.limit else 0
+def _attempt_key(kind, value):
+    # Hashed: people sometimes type their password in the username box.
+    return hashlib.sha256(f"{kind}:{value}".encode()).hexdigest()
 
-    def fail(self, key):
-        with self.lock:
-            self.fails.setdefault(key, []).append(time.time())
 
-    def clear(self, key):
-        with self.lock:
-            self.fails.pop(key, None)
+def start_attempt(conn, *limits):
+    """Count this try before the password is checked, so tries sent at the same
+    moment are counted too. `limits`: (key, (how many, seconds)). Returns the
+    seconds to wait (then nothing is counted), or 0."""
+    t = time.time()
+    conn.execute("DELETE FROM sign_in_attempts WHERE tried_at < ?", (t - KEEP_ATTEMPTS,))
+    ids = [conn.execute("INSERT INTO sign_in_attempts (key_hash, tried_at) VALUES (?, ?)", (key, t)).lastrowid
+           for key, _ in limits]
+    conn.commit()
+    wait = 0
+    for key, (most, seconds) in limits:
+        found = conn.execute("SELECT COUNT(*), MIN(tried_at) FROM sign_in_attempts WHERE key_hash = ? AND tried_at > ?",
+                                (key, t - seconds)).fetchone()
+        if found[0] > most:
+            wait = max(wait, int(seconds - (t - found[1])) + 1)
+    if wait:
+        conn.execute(f"DELETE FROM sign_in_attempts WHERE id IN ({', '.join('?' * len(ids))})", ids)
+        conn.commit()
+    return wait
+
+
+def clear_attempts(conn, *keys):
+    for key in keys:
+        conn.execute("DELETE FROM sign_in_attempts WHERE key_hash = ?", (key,))
 
 
 # ------------------------------------------------------------------ routes
 
 def register(app, conn, shop="", place=""):
     """Add the sign-in routes and the guard that protects every other /api route."""
-    throttle = Throttle()
-    secure = os.environ.get("COOKIE_SECURE") == "1"  # set when served over https
+    secure = os.environ.get("COOKIE_SECURE") == "1"  # also switched on by itself over https
     # On a public website, creating the first admin also needs this code, so a
     # stranger who opens the empty site first can't take it over.
     setup_code = os.environ.get("SETUP_CODE", "")
 
     def set_cookie(resp, token):
         resp.set_cookie(COOKIE, token, max_age=int(MAX_AGE.total_seconds()), httponly=True,
-                        samesite="Lax", secure=secure, path="/")
+                        samesite="Lax", path="/",
+                        secure=secure or request.is_secure or request.headers.get("X-Forwarded-Proto") == "https")
         return resp
 
     def clear_cookie(resp):
@@ -352,27 +386,30 @@ def register(app, conn, shop="", place=""):
     @app.before_request
     def guard():
         path = request.path
-        if not path.startswith("/api/") or path in PUBLIC:
+        if not path.startswith("/api/"):
             return None
         # A page on another site can't use this register through the browser.
         origin = request.headers.get("Origin")
         if request.method not in ("GET", "HEAD") and origin and \
                 origin.split("://", 1)[-1] != request.host:
             return jsonify(error="Request from another site was blocked"), 403
+        if path in PUBLIC:
+            return None
+        method = "GET" if request.method == "HEAD" else request.method   # HEAD asks about the same page
         row = session_for(conn(), request.cookies.get(COOKIE))
         if row is None:
             return jsonify(error="Please sign in", signed_out=True), 401
         g.user, g.session_id = row, row["sid"]
         if row["role"] == "viewer" and not any(
-                request.method == m and re.fullmatch(p, path) for m, p in VIEWER_MAY):
+                method == m and re.fullmatch(p, path) for m, p in VIEWER_MAY):
             return jsonify(error="This login can only view products and stock"), 403
         if row["role"] == "accounts":
-            if not any(request.method == m and re.fullmatch(p, path) for m, p in ACCOUNTS_MAY):
+            if not any(method == m and re.fullmatch(p, path) for m, p in ACCOUNTS_MAY):
                 return jsonify(error="This login can only use the GST comparison"), 403
             g.branch = None
             return None
         if row["role"] != "admin" and any(
-                request.method == m and path.startswith(p) for m, p in ADMIN_ONLY):
+                method == m and path.startswith(p) for m, p in ADMIN_ONLY):
             return jsonify(error="Only an admin can do this"), 403
         # Which branch's stock this request sees. Staff: always their own.
         if row["role"] == "staff" or (row["role"] == "viewer" and row["branch"]):
@@ -392,7 +429,12 @@ def register(app, conn, shop="", place=""):
         return jsonify(error=str(e)), 400
 
     def body():
-        return request.get_json(force=True, silent=True) or {}
+        b = request.get_json(force=True, silent=True)
+        return b if isinstance(b, dict) else {}
+
+    def too_many(wait):
+        when = f"{wait} seconds" if wait < 90 else f"{-(-wait // 60)} minutes"
+        return jsonify(error=f"Too many wrong passwords. Try again in {when}."), 429
 
     def me(row):
         return public_user(row) | {"session_id": row["sid"]}
@@ -402,7 +444,7 @@ def register(app, conn, shop="", place=""):
         c = conn()
         row = session_for(c, request.cookies.get(COOKIE))
         return jsonify(shop=shop, place=place, setup_needed=user_count(c) == 0,
-                       branches=db.BRANCHES, setup_code_required=bool(setup_code),
+                       branches=db.BRANCHES if row else [], setup_code_required=bool(setup_code),
                        branch_details=db.BRANCH_DETAILS if row and row["role"] in ("admin", "viewer") else {},
                        user=me(row) if row else None,
                        idle_hours=IDLE.total_seconds() / 3600)
@@ -431,20 +473,20 @@ def register(app, conn, shop="", place=""):
     def auth_login():
         b = body()
         username = str(b.get("username", "")).strip()
-        key = username.lower()
-        wait = throttle.wait(key)
-        if wait:
-            return jsonify(error=f"Too many wrong passwords. Try again in {wait} seconds."), 429
+        name_key, place_key = _attempt_key("name", username.lower()), _attempt_key("place", request.remote_addr)
         c = conn()
+        wait = start_attempt(c, (name_key, PER_NAME), (place_key, PER_PLACE))
+        if wait:
+            return too_many(wait)
         u = c.execute("SELECT * FROM users WHERE lower(username) = lower(?)", (username,)).fetchone()
         # Check a hash even for unknown names, so timing doesn't reveal which names exist.
         ok = check_password_hash(u["password_hash"] if u else DUMMY_HASH, str(b.get("password", ""))) and u is not None
         if not ok:
-            throttle.fail(key)
             return jsonify(error="Wrong username or password"), 401
         if not u["active"]:
             return jsonify(error="This account is switched off. Ask an admin."), 403
-        throttle.clear(key)
+        clear_attempts(c, name_key)
+        c.execute("DELETE FROM sign_in_attempts WHERE id = (SELECT MAX(id) FROM sign_in_attempts WHERE key_hash = ?)", (place_key,))
         token = start_session(c, u["id"], request.headers.get("User-Agent"), request.remote_addr)
         c.commit()
         return set_cookie(jsonify(user=me(session_for(c, token))), token)
@@ -461,9 +503,14 @@ def register(app, conn, shop="", place=""):
         """Change your own password. Your other sessions are signed out."""
         b = body()
         c = conn()
+        key = _attempt_key("change", current()["id"])
+        wait = start_attempt(c, (key, PER_NAME))
+        if wait:
+            return too_many(wait)
         if not check_password_hash(current()["password_hash"], str(b.get("current", ""))):
             raise AuthError("Your current password is wrong")
-        check_password(b.get("new"))
+        clear_attempts(c, key)
+        check_password(b.get("new"), current()["username"])
         c.execute("UPDATE users SET password_hash = ? WHERE id = ?",
                   (generate_password_hash(b["new"]), current()["id"]))
         end_sessions(c, current()["id"], except_id=g.session_id)

@@ -24,6 +24,8 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
+from .importers import MAX_CELLS, TOO_LARGE, check_unpacked
+
 AMOUNTS = ("taxable", "igst", "cgst", "sgst")
 LIMIT = 3.0   # rupees, either way, for each amount
 GROUPS = ("differ", "missing", "check", "extra", "reverse", "matched")
@@ -89,9 +91,13 @@ def _optional(names, start=0, **wanted):
 # ----------------------------------------------------------- the two files
 
 def _open(data, label):
+    check_unpacked(data)
     try:
-        return openpyxl.load_workbook(io.BytesIO(data), data_only=True)
-    except (zipfile.BadZipFile, InvalidFileException, KeyError, OSError):
+        wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+        if any(ws.max_row * ws.max_column > MAX_CELLS for ws in wb.worksheets):
+            raise ValueError(f"{label}: {TOO_LARGE}")
+        return wb
+    except (zipfile.BadZipFile, InvalidFileException, KeyError, OSError, SyntaxError, TypeError, AttributeError):
         raise ValueError(f"{label} can't be read. Open it in Excel, save it as an Excel Workbook (.xlsx) "
                          "without a password, and choose that file.") from None
 

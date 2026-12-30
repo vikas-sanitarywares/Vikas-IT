@@ -70,7 +70,8 @@ A barcode that isn't a product code (e.g. one printed on the box) asks once whic
   - Scanned-but-unconfirmed items stay on screen when a session ends. Signing out on purpose clears them, after asking.
 - **Settings → My account:** change your own password (your other devices are signed out) and see or sign out your sessions.
 - **Forgotten password:** an admin resets it in Settings → Users.
-- **Security:** passwords are stored only as salted hashes. The session cookie can't be read by page scripts, and only a hash of it is stored. After 5 wrong passwords, that username must wait a minute.
+- **Security:** passwords are stored only as salted hashes. The session cookie can't be read by page scripts, and only a hash of it is stored. After 5 wrong passwords, that username must wait a minute; after 30 from one internet connection, everyone on it waits up to 15 minutes. Easy passwords, such as the username or a common word with digits, are refused when a password is set.
+- **Security checks:** `tests/test_security.py` tries real attacks on throwaway data: database commands typed as text, reading another branch, staff making themselves admin, password guessing, dangerous Excel files, and requests from other websites. Run it with `python -m pytest -q tests/test_security.py`.
 
 Users and sessions live in their own tables (`users`, `sessions`, `view_only`, `accounts_only`) in the same database. The stock tables are unchanged.
 
