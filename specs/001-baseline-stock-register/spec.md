@@ -50,6 +50,8 @@ Excel.
    opening it (since 2026-12-28).
 4. **Given** a ledger entry, **When** it is clicked, **Then** its details open in a card; the
    list itself does not expand (since 2026-12-28). An admin can correct it there (spec 015).
+5. **Given** a product's ledger, **When** it is printed on upright A4, **Then** every column is
+   complete, in Simple and Detailed (since 2026-12-30).
 
 ### User Story 3 - Branches and roles (Priority: P1)
 

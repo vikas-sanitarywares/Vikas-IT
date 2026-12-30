@@ -87,3 +87,11 @@ def test_a_phone_does_not_open_its_keyboard_by_itself():
     assert "autoFocus={!isTouch()}" in s and "if (!isTouch()) setTimeout(() => scanRef.current?.focus()" in s
     assert "autoFocus && !isTouch()" in (SRC / "components" / "ui" / "primitives.tsx").read_text(encoding="utf-8")
     assert [p.name for p in SRC.rglob("*.tsx") if re.search(r"\.focus\(\)", p.read_text(encoding="utf-8"))] == ["StockMovement.tsx"]
+
+
+def test_a_printed_list_fits_the_paper():
+    """Paper can't be scrolled: the last column (Balance) of the ledger was cut off on upright A4."""
+    css = (SRC / "index.css").read_text(encoding="utf-8")
+    rules = css[css.index("@media print {"):css.index(".print-only { display: none; }")]
+    assert "[data-table] { overflow: visible !important; max-height: none !important; }" in rules
+    assert "width: auto !important; padding: 3px 5px !important" in rules

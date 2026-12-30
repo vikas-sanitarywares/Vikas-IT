@@ -31,7 +31,7 @@ The left menu has three groups. On a phone or a small tablet it opens from the b
   - *Detailed* shows the same columns as the old Stock Ledger report.
   - Every entry shows its **branch**.
   - Click a row to open a card with its details: branch, quantity, balance before and after, party, bill number and remarks. An admin can correct or delete a wrong entry there.
-  - **Print** and **Excel** give the report.
+  - **Print** and **Excel** give the report. The print fits upright A4 with every column.
 - **Stock In / Stock Out**: one screen for each direction.
   - Pick *why* the stock is moving. The defaults are *New stock received* and *Customer purchase*. Only the details that reason needs are shown.
   - Scan items. Scanning the same item again adds 1, and quantities can be typed.

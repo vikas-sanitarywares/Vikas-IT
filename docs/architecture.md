@@ -101,7 +101,8 @@ After anything that changes stock, a screen calls `useRefreshStock()`.
   In a `stack` list each `<TD>` has a `label`, or a `cell`: `title`, `pick` (select box),
   `corner` (one icon button), `wide` (own line) or `plain` (needs no name). `<TH keep>`
   stays above the cards, for Select all and sorting. The card rules are in `index.css`,
-  for the screen only, because paper is as narrow as a phone.
+  for the screen only, because paper is as narrow as a phone. The `@media print` rules
+  there make a printed list fit upright A4 (about 718 px); anything wider is cut off.
 - What is touched is at least 40 high on phones, and text boxes use 16 px text (smaller
   text makes a phone zoom in).
 - `Input autoFocus` does nothing on touch screens; anything else that focuses a box checks

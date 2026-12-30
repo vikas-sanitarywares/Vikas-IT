@@ -266,7 +266,7 @@ export default function ProductPage() {
                       {showBf && (
                         <TR className="bg-slate-50/70 text-slate-600 italic">
                           {detailed && <TD align="right" cell="plain">1</TD>}
-                          <TD cell="title" className="tabular">{fmtDate(from)}</TD>
+                          <TD cell="title" className="whitespace-nowrap tabular">{fmtDate(from)}</TD>
                           {detailed ? (<><TD cell="plain" /><TD cell="plain" /><TD cell="plain" /><TD cell="plain" className="whitespace-nowrap">Balance b/f</TD></>) : (<><TD cell="plain">Balance b/f</TD><TD cell="plain" /><TD cell="plain">Stock at the start of the period</TD><TD cell="plain" /></>)}
                           <TD align="right" cell="plain">{detailed && L!.balance_bf ? L!.balance_bf : ""}</TD>
                           <TD cell="plain" />
@@ -288,16 +288,16 @@ export default function ProductPage() {
                               </TD>
                               {detailed ? (
                                 <>
-                                  <TD cell="plain">{r.voucher_no}</TD>
+                                  <TD cell="plain" className="print:wrap-anywhere">{r.voucher_no}</TD>
                                   <TD cell="plain">{r.branch}</TD>
-                                  <TD cell="plain">{r.type === "OPENING" ? "Opening stock" : r.counted !== undefined ? `Stock count by ${r.party}: counted ${r.counted}` : r.party}{r.early && <span className="ml-1.5"><EarlyBadge /></span>}{r.edited && <span className="ml-1.5"><EditedBadge /></span>}</TD>
+                                  <TD cell="plain" className="print:wrap-anywhere">{r.type === "OPENING" ? "Opening stock" : r.counted !== undefined ? `Stock count by ${r.party}: counted ${r.counted}` : r.party}{r.early && <span className="ml-1.5"><EarlyBadge /></span>}{r.edited && <span className="ml-1.5"><EditedBadge /></span>}</TD>
                                   <TD cell="plain">{p.unit}</TD>
                                 </>
                               ) : (
                                 <>
                                   <TD cell="plain"><ReasonText m={r} /></TD>
                                   <TD cell="plain" className="font-medium">{r.branch}</TD>
-                                  <TD cell="wide" className="text-slate-700">
+                                  <TD cell="wide" className="text-slate-700 print:wrap-anywhere">
                                     {r.counted !== undefined && r.party ? <>Counted by {r.party}</> : r.party || (r.type === "OPENING" ? "" : <span className="text-slate-400">—</span>)}
                                     {r.counted !== undefined && <span className="text-slate-500"> · register showed {r.register}</span>}
                                     {r.voucher_no && <span className="text-slate-500"> · {r.voucher_no}</span>}

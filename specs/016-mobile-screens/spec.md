@@ -82,7 +82,7 @@ detail of a row without moving sideways.
 - **FR-009**: Windows MUST fit the screen, scroll inside, and keep their buttons visible.
 - **FR-010**: On a computer (1024 and wider, with a mouse) the screens MUST look and work as before. (The reservation
   report's columns were also evened out, because product names were squeezed on ordinary screens.)
-- **FR-011**: Print and Excel MUST NOT change.
+- **FR-011**: Print and Excel MUST NOT change. (The ledger's print was corrected separately; see spec 001.)
 
 ## Success Criteria
 

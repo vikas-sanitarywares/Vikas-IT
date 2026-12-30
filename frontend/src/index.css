@@ -43,6 +43,13 @@
   .print-only { display: block !important; }
   body { background: #fff; font-size: 11px; }
   .print-plain { border: 0 !important; box-shadow: none !important; }
+  /* The columns share the paper's width: what doesn't fit would be cut off, not scrolled to. */
+  [data-table] { overflow: visible !important; max-height: none !important; }
+  [data-table] table { font-size: 11px; }
+  [data-table] :is(th, td) { position: static !important; width: auto !important; padding: 3px 5px !important; }
+  [data-table] th { white-space: normal !important; font-size: 11px !important; }
+  [data-table] td span { height: auto !important; font-size: 11px !important; white-space: normal !important; }
+  [data-table] tr { break-inside: avoid; }
 }
 .print-only { display: none; }
 
