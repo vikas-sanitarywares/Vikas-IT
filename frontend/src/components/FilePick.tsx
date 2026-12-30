@@ -22,19 +22,19 @@ export function FilePick({ file, onFile, format }: { file: File | null; onFile: 
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
         onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); onFile(e.dataTransfer.files[0] ?? null); }}
-        className={cn("flex items-center gap-3 rounded-lg border border-dashed px-4 py-4", drag ? "border-blue-500 bg-blue-50" : "border-slate-300 bg-slate-50/60")}
+        className={cn("flex items-center gap-3 rounded-lg border border-dashed px-4 py-4 max-sm:flex-wrap", drag ? "border-blue-500 bg-blue-50" : "border-slate-300 bg-slate-50/60")}
       >
         <FileSpreadsheet className="size-6 shrink-0 text-slate-400" />
         <div className="min-w-0 flex-1 text-[13px]">
           {file ? <span className="break-words font-medium">{file.name}</span> : <span className="text-slate-600">Drop an {kind} file here, or choose one</span>}
           <div className="text-[12px] text-slate-500">{kind} file ({f.types.join(", ")})</div>
         </div>
-        <Button variant="outline" size="sm" onClick={() => ref.current?.click()}><Upload />{file ? "Change file" : "Choose file"}</Button>
+        <Button variant="outline" size="sm" className="max-sm:w-full" onClick={() => ref.current?.click()}><Upload />{file ? "Change file" : "Choose file"}</Button>
         <input ref={ref} type="file" accept={f.types.join()} className="hidden" onChange={(e) => { onFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
       </div>
       {/* Open until a file is chosen; it can be opened again. */}
       <details open={!file} className="min-w-0 rounded-lg border border-slate-200 text-[12.5px]">
-        <summary className="cursor-pointer px-3 py-2 font-medium">How the file should look</summary>
+        <summary className="cursor-pointer px-3 py-2 font-medium max-md:py-3">How the file should look</summary>
         <div className="flex flex-col gap-2 border-t border-slate-200 px-3 py-2.5 text-slate-600">
           <p>{f.layout}</p>
           {f.top && <p>{f.top.about} <b className="font-mono text-[12px] font-medium text-slate-900">{f.top.example}</b></p>}

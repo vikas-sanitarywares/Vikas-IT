@@ -46,7 +46,7 @@ def test_wording_is_select_not_tick():
 
 def test_the_product_ledger_shows_the_branch_and_opens_a_card():
     s = (SRC / "pages" / "Product.tsx").read_text(encoding="utf-8")
-    assert s.count("<TD className=\"font-medium\">{r.branch}</TD>") == 1 and "<EntryCard" in s
+    assert s.count("<TD cell=\"plain\" className=\"font-medium\">{r.branch}</TD>") == 1 and "<EntryCard" in s
     assert "aria-expanded" not in s
 
 
@@ -55,3 +55,35 @@ def test_an_edit_is_confirmed_before_it_is_saved():
     assert "onSubmit={ask}" in s and s.count("onClick={save}") == 1 and s.count("api.editMovement(") == 1
     assert "You are changing the stock quantity of" in s
     assert (SRC / "pages" / "History.tsx").read_text(encoding="utf-8").count("<EditLines m={m} />") == 2
+
+
+def test_every_list_works_on_a_phone():
+    """A list turns its rows into cards (stack) or says it moves sideways (scroll); a card names its values."""
+    tag = r"<%s\b((?:[^<>{]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*)>"
+    # Rows of a checked import file (code and name only) and the wide GST amounts.
+    plain = {"ImportList.tsx", "ProductImport.tsx", "GstResult.tsx"}
+    unsaid, unnamed = [], []
+    for p in SRC.rglob("*.tsx"):
+        s = p.read_text(encoding="utf-8").replace("=>", "")
+        if p.name != "table.tsx":
+            unsaid += [p.name for t in re.findall(tag % "Table", s) if not re.search(r"\b(stack|scroll)\b", t)]
+        if p.name == "Settings.tsx":
+            s = s[:s.index("function BarcodeImport")]
+        if p.name not in plain:
+            unnamed += [(p.name, t.strip()[:60]) for t in re.findall(tag % "TD", s) if not re.search(r"\b(label|cell|colSpan)=", t)]
+    assert unsaid == [] and unnamed == []
+
+
+def test_phone_cards_are_never_printed():
+    """Paper is as narrow as a phone; a printed ledger must stay a table."""
+    css = (SRC / "index.css").read_text(encoding="utf-8")
+    rules = css[css.index("@media screen and (max-width: 767px) {"):]
+    assert ".stack" not in css.replace(rules, "").replace("<Table stack>", "") and "@media" not in rules[10:]
+
+
+def test_a_phone_does_not_open_its_keyboard_by_itself():
+    """Input leaves out autoFocus on touch screens; a plain <input> has to ask lib/touch.ts itself."""
+    s = (SRC / "pages" / "StockMovement.tsx").read_text(encoding="utf-8")
+    assert "autoFocus={!isTouch()}" in s and "if (!isTouch()) setTimeout(() => scanRef.current?.focus()" in s
+    assert "autoFocus && !isTouch()" in (SRC / "components" / "ui" / "primitives.tsx").read_text(encoding="utf-8")
+    assert [p.name for p in SRC.rglob("*.tsx") if re.search(r"\.focus\(\)", p.read_text(encoding="utf-8"))] == ["StockMovement.tsx"]

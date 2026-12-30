@@ -60,15 +60,15 @@ export default function CountHistoryPage() {
       <PageBody>
         <div className="flex flex-wrap items-end gap-2.5">
           <Field label="Rack, person or product" className="min-w-[240px] flex-1"><ScanInput value={text} onText={setText} placeholder="Search" /></Field>
-          <Field label="From" className="w-[150px]"><Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label="To" className="w-[150px]"><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></Field>
+          <Field label="From" className="w-[150px] max-sm:basis-[calc(50%-6px)]"><Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="To" className="w-[150px] max-sm:basis-[calc(50%-6px)]"><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
         <Card className="overflow-hidden">
           <CardHeader title="Stock counts" description={list.data ? `${fmtNum(list.data.total)} saved` : undefined} />
           {list.isPending ? <Loading /> : list.isError ? <ErrorState error={list.error} onRetry={() => void list.refetch()} /> : rows.length === 0 ? (
             <EmptyState icon={ClipboardList} title={filtered ? "No counts match" : "No stock counts yet"}>{filtered ? "Try another search or dates." : "Each rack you count and save is listed here."}</EmptyState>
           ) : (
-            <Table>
+            <Table stack>
               <THead>
                 <tr>
                   <TH className="w-24">Count</TH>
@@ -85,15 +85,15 @@ export default function CountHistoryPage() {
               <TBody>
                 {rows.map((c) => (
                   <TR key={c.id} className="cursor-pointer" onClick={() => setOpen(c)}>
-                    <TD><button type="button" className="cursor-pointer font-semibold text-blue-700 hover:underline" onClick={(e) => { e.stopPropagation(); setOpen(c); }}>Count {c.no}</button></TD>
-                    <TD className="text-slate-500">No. {c.taking_no}</TD>
-                    <TD className="font-medium">{c.rack}{c.remarks && <div className="text-[12px] font-normal text-slate-500">{c.remarks}</div>}</TD>
-                    <TD>{fmtDate(c.count_date)}</TD>
-                    <TD className="text-slate-500">{fmtDate(c.saved_at)} {fmtTime(c.saved_at)}</TD>
-                    <TD>{c.counted_by}</TD>
-                    {!branch && <TD>{c.branch}</TD>}
-                    <TD align="right" className="tabular">{c.products}</TD>
-                    <TD align="right" className="tabular">{c.adjusted}</TD>
+                    <TD cell="title"><button type="button" className="cursor-pointer font-semibold text-blue-700 hover:underline" onClick={(e) => { e.stopPropagation(); setOpen(c); }}>Count {c.no}</button></TD>
+                    <TD label="Stock-taking" className="text-slate-500">No. {c.taking_no}</TD>
+                    <TD label="Rack" className="font-medium">{c.rack}{c.remarks && <div className="text-[12px] font-normal text-slate-500">{c.remarks}</div>}</TD>
+                    <TD label="Counted on">{fmtDate(c.count_date)}</TD>
+                    <TD label="Saved" className="text-slate-500">{fmtDate(c.saved_at)} {fmtTime(c.saved_at)}</TD>
+                    <TD label="By">{c.counted_by}</TD>
+                    {!branch && <TD label="Branch">{c.branch}</TD>}
+                    <TD align="right" label="Products" className="tabular">{c.products}</TD>
+                    <TD align="right" label="Adjusted" className="tabular">{c.adjusted}</TD>
                   </TR>
                 ))}
               </TBody>
@@ -126,9 +126,9 @@ function CountDialog({ c, onDelete }: { c: CountRow; onDelete?: () => void }) {
       title={`Count ${c.no} · ${c.rack}`}
       description={`Stock-taking ${c.taking_no} · ${c.branch} · counted ${fmtDate(c.count_date)} by ${c.counted_by} · saved ${fmtDate(c.saved_at)} ${fmtTime(c.saved_at)}${c.remarks ? ` · ${c.remarks}` : ""}`}
     >
-      <DialogBody className="max-h-[65vh] overflow-auto">
+      <DialogBody className="max-h-[65vh] overflow-auto small:max-h-none">
         {d.isPending ? <Loading /> : d.isError ? <ErrorState error={d.error} onRetry={() => void d.refetch()} /> : (
-          <Table>
+          <Table stack>
             <THead>
               <tr>
                 <TH>Product</TH>
@@ -143,15 +143,15 @@ function CountDialog({ c, onDelete }: { c: CountRow; onDelete?: () => void }) {
                 const diff = i.difference ?? 0;
                 return (
                   <TR key={i.id}>
-                    <TD>
+                    <TD cell="title">
                       {i.product_id ? <Link to={`/inventory/${i.product_id}`} className="hover:underline"><Code>{i.code}</Code></Link> : <Code>{i.code}</Code>}
                       <div className="text-[12.5px] text-slate-600">{i.description}</div>
                       {!!i.removed && <div className="text-[12px] text-amber-700">An admin later deleted this stock entry</div>}
                     </TD>
-                    <TD align="right" className="font-semibold tabular">{i.counted}</TD>
-                    <TD align="right" className="tabular text-slate-600">{i.register}</TD>
-                    <TD align="right" className={cn("tabular font-semibold", diff > 0 ? "text-in" : diff < 0 ? "text-out" : "text-slate-500")}>{diff ? `${diff > 0 ? "+" : "−"}${Math.abs(diff)}` : "matched"}</TD>
-                    <TD align="right" className="tabular">{i.balance}</TD>
+                    <TD align="right" label="Counted" className="font-semibold tabular">{i.counted}</TD>
+                    <TD align="right" label="Before" className="tabular text-slate-600">{i.register}</TD>
+                    <TD align="right" label="Adjustment" className={cn("tabular font-semibold", diff > 0 ? "text-in" : diff < 0 ? "text-out" : "text-slate-500")}>{diff ? `${diff > 0 ? "+" : "−"}${Math.abs(diff)}` : "matched"}</TD>
+                    <TD align="right" label="After" className="tabular">{i.balance}</TD>
                   </TR>
                 );
               })}

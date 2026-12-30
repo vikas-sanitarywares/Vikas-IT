@@ -126,7 +126,7 @@ export function GstResultView({ result, files, excel, save, saved }: {
       <Card className="overflow-hidden">
         <CardHeader title={`${g.label} (${q.trim() ? `${fmtNum(rows.length)} of ` : ""}${fmtNum(all.length)})`} description={g.about} />
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
-          <div className="relative w-[250px]">
+          <div className="relative w-[250px] max-sm:w-full">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <Input aria-label="Search" className="pl-8" value={q} onChange={(e) => { setQ(e.target.value); setShown(PAGE); }} placeholder="Supplier, bill no or voucher" />
           </div>
@@ -239,7 +239,7 @@ const Vouchers = ({ e }: { e: GstEntry }) => (
 function ListTable({ rows, group }: { rows: GstRow[]; group: GstGroup }) {
   const ours = group === "extra" || group === "matched";
   return (
-    <Table>
+    <Table scroll>
       <THead>
         <tr>
           <TH>Supplier</TH><TH>Bill no</TH><TH className="w-28">Date</TH>{ours && <TH>Our voucher</TH>}
@@ -267,7 +267,7 @@ function ListTable({ rows, group }: { rows: GstRow[]; group: GstGroup }) {
 /** Both sides under each other, with what isn't the same marked. */
 function PairTable({ rows }: { rows: GstRow[] }) {
   return (
-    <Table>
+    <Table scroll>
       <THead>
         <tr>
           <TH>Supplier</TH><TH className="w-28">From</TH><TH>GSTIN</TH><TH>Bill no</TH><TH className="w-28">Date</TH>

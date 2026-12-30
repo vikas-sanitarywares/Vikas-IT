@@ -51,7 +51,7 @@ export function GstHistoryPage() {
           {list.isPending ? <Loading /> : list.isError ? <ErrorState error={list.error} onRetry={() => void list.refetch()} /> : list.data.length === 0 ? (
             <EmptyState icon={History} title="Nothing saved yet">Compare two files and press Save to history.</EmptyState>
           ) : (
-            <Table>
+            <Table stack>
               <THead>
                 <tr>
                   <TH className="w-24">Month</TH><TH>Saved</TH><TH>Files</TH>
@@ -61,10 +61,10 @@ export function GstHistoryPage() {
               <TBody>
                 {list.data.map((c) => (
                   <TR key={c.id} className="cursor-pointer" onClick={() => navigate(`/gst/history/${c.id}`)}>
-                    <TD><Link to={`/gst/history/${c.id}`} onClick={(e) => e.stopPropagation()} className="whitespace-nowrap font-semibold text-blue-700 hover:underline">{monthName(c.period) || "Open"}</Link></TD>
-                    <TD className="whitespace-nowrap">{fmtDate(c.saved_at)} {fmtTime(c.saved_at)}<div className="text-[12px] text-slate-500">{c.saved_by}</div></TD>
-                    <TD className="text-[12.5px]">{c.official_name}<div className="text-slate-500">{c.own_name}</div>{c.amended && <div className="text-slate-500">B2B A included</div>}</TD>
-                    <TD>
+                    <TD cell="title"><Link to={`/gst/history/${c.id}`} onClick={(e) => e.stopPropagation()} className="whitespace-nowrap font-semibold text-blue-700 hover:underline">{monthName(c.period) || "Open"}</Link></TD>
+                    <TD label="Saved" className="whitespace-nowrap">{fmtDate(c.saved_at)} {fmtTime(c.saved_at)}<div className="text-[12px] text-slate-500">{c.saved_by}</div></TD>
+                    <TD cell="wide" className="text-[12.5px]">{c.official_name}<div className="text-slate-500">{c.own_name}</div>{c.amended && <div className="text-slate-500">B2B A included</div>}</TD>
+                    <TD cell="wide">
                       <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12.5px]">
                         {GROUPS.map((g) => (
                           <span key={g.id} className={cn("whitespace-nowrap", c.counts[g.id] ? "text-slate-600" : "text-slate-400")}>
@@ -74,7 +74,7 @@ export function GstHistoryPage() {
                       </div>
                     </TD>
                     {isAdmin && (
-                      <TD align="right" onClick={(e) => e.stopPropagation()}>
+                      <TD align="right" cell="wide" onClick={(e) => e.stopPropagation()}>
                         <Button variant="outline" size="sm" onClick={() => setDel(c)}><Trash2 />Delete</Button>
                       </TD>
                     )}

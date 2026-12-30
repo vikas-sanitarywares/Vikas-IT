@@ -26,7 +26,7 @@ function errText(e: unknown) {
 
 function SessionsTable({ rows, showUser, onEnd }: { rows: SessionRow[]; showUser?: boolean; onEnd: (s: SessionRow) => void }) {
   return (
-    <Table>
+    <Table stack>
       <THead>
         <tr>
           {showUser && <TH>User</TH>}
@@ -40,15 +40,15 @@ function SessionsTable({ rows, showUser, onEnd }: { rows: SessionRow[]; showUser
       <TBody>
         {rows.map((s) => (
           <TR key={s.id}>
-            {showUser && <TD className="font-medium">{s.name || s.username}</TD>}
-            <TD>
+            {showUser && <TD cell="title" className="font-medium">{s.name || s.username}</TD>}
+            <TD cell={showUser ? "plain" : "title"}>
               <span className="inline-flex items-center gap-2"><Laptop className="size-4 text-slate-400" />{device(s.user_agent)}</span>
               {s.current && <Badge tone="in" className="ml-2">This device</Badge>}
             </TD>
-            <TD className="font-mono text-[12px] text-slate-600">{s.ip || "—"}</TD>
-            <TD className="tabular text-slate-600">{when(s.created_at)}</TD>
-            <TD className="tabular text-slate-600">{when(s.last_seen)}</TD>
-            <TD align="right">
+            <TD label="Address" className="font-mono text-[12px] text-slate-600">{s.ip || "—"}</TD>
+            <TD label="Signed in" className="tabular text-slate-600">{when(s.created_at)}</TD>
+            <TD label="Last active" className="tabular text-slate-600">{when(s.last_seen)}</TD>
+            <TD align="right" cell="plain">
               {!s.current && <Button variant="ghost" size="sm" onClick={() => onEnd(s)}><LogOut />Sign out</Button>}
             </TD>
           </TR>
@@ -162,20 +162,20 @@ export function Users() {
         {users.isPending ? <Loading /> : users.isError ? <ErrorState error={users.error} onRetry={() => users.refetch()} /> : users.data.length === 0 ? (
           <EmptyState icon={UsersIcon} title="No users" />
         ) : (
-          <Table>
+          <Table stack>
             <THead>
               <tr><TH>Name</TH><TH className="w-40">Username</TH><TH className="w-24">Role</TH><TH className="w-32">Branch</TH><TH className="w-28">Status</TH><TH className="w-40">Last active</TH><TH className="w-20" /></tr>
             </THead>
             <TBody>
               {users.data.map((u) => (
                 <TR key={u.id} className={u.active ? "" : "text-slate-400"}>
-                  <TD className="font-medium">{u.name}{u.id === me.id && <Badge className="ml-2">You</Badge>}</TD>
-                  <TD className="font-mono text-[12px]">{u.username}</TD>
-                  <TD>{u.role === "admin" ? <Badge tone="blue">Admin</Badge> : u.role === "viewer" ? <Badge tone="amber">View only</Badge> : u.role === "accounts" ? <Badge tone="in">Accounts</Badge> : <Badge>Staff</Badge>}</TD>
-                  <TD className={u.role !== "staff" && !u.branch ? "text-slate-500" : "font-medium"}>{u.role === "accounts" ? "No stock access" : u.role !== "staff" && !u.branch ? "All branches" : u.branch || "Not set"}</TD>
-                  <TD>{u.active ? (u.sessions > 0 ? <Badge tone="in">Signed in{u.sessions > 1 ? ` ×${u.sessions}` : ""}</Badge> : <span className="text-slate-500">Signed out</span>) : <Badge tone="amber">Switched off</Badge>}</TD>
-                  <TD className="tabular text-slate-600">{when(u.last_seen)}</TD>
-                  <TD align="right"><Button variant="ghost" size="sm" onClick={() => setEditing(u)}>Edit</Button></TD>
+                  <TD cell="title" className="font-medium">{u.name}{u.id === me.id && <Badge className="ml-2">You</Badge>}</TD>
+                  <TD cell="plain" className="font-mono text-[12px]">{u.username}</TD>
+                  <TD cell="plain">{u.role === "admin" ? <Badge tone="blue">Admin</Badge> : u.role === "viewer" ? <Badge tone="amber">View only</Badge> : u.role === "accounts" ? <Badge tone="in">Accounts</Badge> : <Badge>Staff</Badge>}</TD>
+                  <TD label="Branch" className={u.role !== "staff" && !u.branch ? "text-slate-500" : "font-medium"}>{u.role === "accounts" ? "No stock access" : u.role !== "staff" && !u.branch ? "All branches" : u.branch || "Not set"}</TD>
+                  <TD cell="plain">{u.active ? (u.sessions > 0 ? <Badge tone="in">Signed in{u.sessions > 1 ? ` ×${u.sessions}` : ""}</Badge> : <span className="text-slate-500">Signed out</span>) : <Badge tone="amber">Switched off</Badge>}</TD>
+                  <TD label="Last active" className="tabular text-slate-600">{when(u.last_seen)}</TD>
+                  <TD align="right" cell="corner"><Button variant="ghost" size="sm" onClick={() => setEditing(u)}>Edit</Button></TD>
                 </TR>
               ))}
             </TBody>

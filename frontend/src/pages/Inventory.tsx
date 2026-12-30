@@ -180,13 +180,13 @@ export default function Inventory() {
     <>
       <PageHeader crumbs={[{ label: "Inventory" }]} actions={!isViewer && (
         <>
-          {isAdmin && <Button variant="outline" title="Import products" aria-label="Import products" onClick={() => setImporting(true)}><FileUp /><span className="hidden md:inline">Import products</span></Button>}
+          {isAdmin && <Button variant="outline" title="Import products" aria-label="Import products" onClick={() => setImporting(true)}><FileUp />Import products</Button>}
           <Button onClick={() => setAdding(true)}><Plus />Add product</Button>
         </>
       )} />
       <PageBody>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[280px] flex-1">
+          <div className="relative min-w-[280px] flex-1 max-sm:min-w-full">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <Input
               autoFocus
@@ -200,9 +200,9 @@ export default function Inventory() {
               aria-label="Search products"
             />
           </div>
-          <Select ariaLabel="Brand" prefix="Brand:" className="w-44" value={brand} onValueChange={(v) => setParam("brand", v)}
+          <Select ariaLabel="Brand" prefix="Brand:" className="w-44 max-sm:w-[calc(50%-4px)]" value={brand} onValueChange={(v) => setParam("brand", v)}
             options={[{ value: "", label: "All" }, ...brands.map((b) => ({ value: b, label: b }))]} />
-          <Select ariaLabel="Stock" prefix="Stock:" className="w-44" value={stock} onValueChange={(v) => setParam("stock", v)}
+          <Select ariaLabel="Stock" prefix="Stock:" className="w-44 max-sm:w-[calc(50%-4px)]" value={stock} onValueChange={(v) => setParam("stock", v)}
             options={[{ value: "", label: "All" }, { value: "in", label: "In stock" }, { value: "out", label: "Out of stock" }, { value: "reserved", label: "Reserved" }]} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -244,20 +244,21 @@ export default function Inventory() {
               {all.length === 0 ? isAdmin ? "Add your products with Import products, at the top." : "An admin can import the product list." : "Try a different search or filter."}
             </EmptyState>
           ) : (
-            <div className="max-h-[calc(100vh-205px)] overflow-auto">
-              <table className="w-full border-separate border-spacing-0 text-[13px]">
+            <div data-table className="max-h-[calc(100vh-205px)] overflow-auto">
+              <table className="stack w-full border-separate border-spacing-0 text-[13px]">
                 <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10">
                   <tr>
                     {isAdmin && (
-                      <TH className="w-10">
+                      <TH keep className="w-10">
                         <Checkbox checked={allPicked ? true : picked.size > 0 ? "indeterminate" : false} disabled={!free.length} onCheckedChange={toggleAll}
                           aria-label="Select all products in this view" title={`Select all ${fmtNum(free.length)} products in this view that can be deleted`} />
+                        <span className="md:hidden">All</span>
                       </TH>
                     )}
                     {cols.map((c) => {
                       const on = sort.id === c.id;
                       return (
-                        <TH key={c.id} align={c.right ? "right" : "left"} className={c.width} aria-sort={on ? (sort.desc ? "descending" : "ascending") : undefined}>
+                        <TH key={c.id} keep={!!c.sort} align={c.right ? "right" : "left"} className={c.width} aria-sort={on ? (sort.desc ? "descending" : "ascending") : undefined}>
                           {c.sort ? (
                             <button
                               type="button"
@@ -278,7 +279,7 @@ export default function Inventory() {
                   {pageRows.map((p) => (
                     <tr key={p.id} className={cn("cursor-pointer hover:bg-slate-50", picked.has(p.id) && "bg-out-soft/60")} onClick={() => navigate(`/inventory/${p.id}`)}>
                       {isAdmin && (
-                        <TD onClick={(e) => e.stopPropagation()}>
+                        <TD cell="pick" onClick={(e) => e.stopPropagation()}>
                           {usedSet.has(p.id) ? (
                             <span title="Has stock entries, so it can't be deleted (its history is kept)"><Checkbox disabled aria-label={`${p.code} has stock entries and can't be deleted`} /></span>
                           ) : (
@@ -286,8 +287,8 @@ export default function Inventory() {
                           )}
                         </TD>
                       )}
-                      {cols.map((c) => <TD key={c.id} align={c.right ? "right" : "left"}>{cell(p, c.id)}</TD>)}
-                      {!isViewer && <TD align="right">
+                      {cols.map((c) => <TD key={c.id} align={c.right ? "right" : "left"} cell={c.id === "description" ? "title" : "plain"} label={c.right ? c.label : undefined}>{cell(p, c.id)}</TD>)}
+                      {!isViewer && <TD align="right" cell="corner">
                         <Button variant="ghost" size="icon-sm" aria-label={`Edit details of ${p.code}`} title="Edit product details"
                           onClick={(e) => { e.stopPropagation(); setEditing(p); }}><Pencil /></Button>
                       </TD>}
@@ -303,7 +304,7 @@ export default function Inventory() {
                 Showing <b className="text-slate-900">{fmtNum(first + 1)}–{fmtNum(Math.min(first + pageSize, total))}</b> of <b className="text-slate-900">{fmtNum(total)}</b> products
                 {total !== all.length && <Badge className="ml-2">filtered from {fmtNum(all.length)}</Badge>}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 Rows per page
                 <Select ariaLabel="Rows per page" className="h-7.5 w-18" value={String(pageSize)}
                   onValueChange={(v) => { setPageSize(Number(v)); setParam("page", ""); }}

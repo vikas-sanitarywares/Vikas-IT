@@ -72,6 +72,7 @@ query must work on both.
 | `lib/update.ts` | Loads a published version by itself, unless work is unfinished |
 | `lib/fileFormats.json` | File types and column names of every upload, shown by `components/FilePick.tsx`. Change it together with `importers.py` or `gst.py` |
 | `lib/slimExcel.ts` | Leaves pictures and linked workbooks out of Excel files over 3 MB before a Settings import |
+| `lib/touch.ts` | `isTouch()`: a touch screen, where nothing may open the keyboard by itself |
 | `lib/utils.ts` | Dates, numbers and class names |
 | `lib/qr.ts` | QR labels: found, choose, unknown or repeated read; `useTyped` for searches kept in the page address |
 
@@ -90,6 +91,21 @@ query must work on both.
 | `/settings` | `Settings.tsx`, `SettingsUsers.tsx`, `SettingsBranches.tsx`, `SettingsBrands.tsx` | 001, 004, 007, 009, 012 |
 
 After anything that changes stock, a screen calls `useRefreshStock()`.
+
+**Phones and tablets** (spec 016). There is one set of screens; styles adapt it:
+
+- Below 1024 wide the menu is a drawer (`components/AppShell.tsx`) and Stock In / Out get a
+  Confirm bar at the bottom. Below 768 lists are cards. Below 640 fields and buttons take
+  the full width. The style prefix `small:` means below 1024 wide or 500 high.
+- Every `<Table>` says `stack` (rows become cards) or `scroll` (moves sideways in its card).
+  In a `stack` list each `<TD>` has a `label`, or a `cell`: `title`, `pick` (select box),
+  `corner` (one icon button), `wide` (own line) or `plain` (needs no name). `<TH keep>`
+  stays above the cards, for Select all and sorting. The card rules are in `index.css`,
+  for the screen only, because paper is as narrow as a phone.
+- What is touched is at least 40 high on phones, and text boxes use 16 px text (smaller
+  text makes a phone zoom in).
+- `Input autoFocus` does nothing on touch screens; anything else that focuses a box checks
+  `isTouch()`.
 
 **Automatic refresh:** every minute an open page compares its own built files with those
 the site serves now, and loads the new version when nobody is using it. It waits for
@@ -250,7 +266,7 @@ A session ends after 12 hours without use, or 7 days.
 | `tests/test_file_formats.py` | The file formats shown at each upload are the ones the server really reads |
 | `tests/test_security.py` | Attacks: permissions of every route for every role, injection, password guessing, dangerous files, browser protections. A new route must be added to its list on purpose |
 | `tests/test_labels.py` | QR labels, whole and damaged |
-| `tests/test_screens.py` | Rules checked in the source of the screens: pop-ups, search boxes, wording |
+| `tests/test_screens.py` | Rules checked in the source of the screens: pop-ups, search boxes, wording, phone rules |
 | `tests/test_docs.py` | These documents: every file, table, screen and spec is listed, and links work |
 | `tests/test_pg_connection.py` | Reconnecting to Postgres (Postgres only) |
 
@@ -259,6 +275,7 @@ No automatic test opens the screens; they are checked in a browser on a copy.
 
 ## Known limits
 
+- Scanning uses a barcode scanner; the phone's camera is not used.
 - Uploads must be under 4.5 MB online. Settings imports first drop the pictures from
   files over 3 MB, so a larger price list can still fit.
 - The app has no backup feature of its own. Online data depends on the Supabase plan's

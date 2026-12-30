@@ -22,7 +22,7 @@ To use it from other PCs on the shop network, start it with `$env:HOST="0.0.0.0"
 
 ## Screens
 
-The left menu has three groups.
+The left menu has three groups. On a phone or a small tablet it opens from the button at the top left; see [On a phone or tablet](#on-a-phone-or-tablet).
 
 - **Overview**: number of products, units in stock, units reserved, and units received and issued today. **Reservations ending soon** lists the next reservations to end: red ends today, amber has 1 or 2 days left, green has more. Admins also get a **GST comparison** card with the last saved result. Also quick **Receive / Issue** buttons, a box to look up any product (scan or type), and the latest movements.
 - **Inventory**: every product with its brand, available stock and status. Search, scan, filter by brand or stock, sort any column, and show the Opening / Stock in / Stock out columns from **Columns**. Click a product to open it.
@@ -44,6 +44,19 @@ The left menu has three groups.
 - **Movement History**: every movement across all products, with stock reserved and released, filtered by date, direction or text. Print and Excel. Only an admin can delete entries.
 - **GST comparison** (admin and Accounts): choose the GSTR-2B Excel file from the GST website and your own GST Input Listing for all branches. Bills are matched by supplier GSTIN, invoice number and date, and differences up to ₹3 are accepted. The result lists bills whose amounts differ, bills missing on either side, and bills that look mistyped. The B2B and Cr Nt tabs are always compared; select **B2B A** to include amended bills. Each list has its own **Print / PDF** and **Excel** buttons, and there are buttons for all lists. **Save to history** keeps the result; open it again under **GST history** (only an admin can delete one). The Excel files themselves are never kept.
 - **Settings**: opening stock, product import, opening stock import, historical ledger import, barcode mapping, users, branches and brands. Anything that replaces existing data asks first and says what will change.
+
+## On a phone or tablet
+
+Open the same website address in the phone's browser; there is nothing to install. Every page works from the smallest phones up, upright or sideways.
+
+- **Menu**: the button at the top left shows the branch, all pages and your account.
+- **Lists**: each row is a card with the product or name on top and the other details below, each with its name. **Select all** and sorting are in the bar above the cards. The GST amount lists and the **Detailed** ledger stay tables; slide them sideways inside their card. On a tablet or a phone held sideways, the reservation report may need this too.
+- **Stock In / Stock Out**: the total and **Confirm** stay at the bottom of the screen and say what is still missing. If stock is short, **See options** goes to the choices.
+- **Keyboard**: it opens only when you touch a box. With a barcode scanner connected to the phone, touch the scan box once, then scan as usual.
+- **Settings**: choose the section from the list at the top.
+- **Print and Excel** give the same result as on a computer.
+
+Scanning with the phone's camera is not available.
 
 ## First-time setup
 

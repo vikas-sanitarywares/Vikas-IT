@@ -79,10 +79,10 @@ export default function ReservationsPage() {
               <ScanInput value={text} onText={setText} placeholder="Search" className="pl-8.5" />
             </div>
           </Field>
-          <Field label="Reserved from" className="w-[150px]"><Input type="date" value={from} max={to || undefined} onChange={(e) => set("from", e.target.value)} /></Field>
-          <Field label="To" className="w-[150px]"><Input type="date" value={to} min={from || undefined} onChange={(e) => set("to", e.target.value)} /></Field>
+          <Field label="Reserved from" className="w-[150px] max-sm:basis-[calc(50%-6px)]"><Input type="date" value={from} max={to || undefined} onChange={(e) => set("from", e.target.value)} /></Field>
+          <Field label="To" className="w-[150px] max-sm:basis-[calc(50%-6px)]"><Input type="date" value={to} min={from || undefined} onChange={(e) => set("to", e.target.value)} /></Field>
           <Segmented value={state} onChange={(v) => set("state", v)} options={STATES} />
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:*:flex-1">
             <Button variant="outline" disabled={off} onClick={() => window.print()}><Printer />Print</Button>
             <Button variant="outline" asChild disabled={off}>
               <a onClick={() => done("Excel download started", "Reservations")} href={off ? undefined : api.reservationsExcelUrl({ state, from, to, q })} aria-disabled={off} className={cn(off && "pointer-events-none opacity-50")}><Download />Excel</a>
@@ -104,48 +104,49 @@ export default function ReservationsPage() {
                 To reserve stock, open Stock Out and choose “Reserve for customer”.
               </EmptyState>
             ) : (
-              <Table wrapperClassName="max-h-[calc(100vh-190px)]">
+              <Table stack className="md:max-2xl:[&_td]:px-2 md:max-2xl:[&_th]:px-2" wrapperClassName="max-h-[calc(100vh-190px)]">
                 <THead>
                   <tr>
                     {isAdmin && (
-                      <TH className="w-10">
+                      <TH keep className="w-10">
                         <Checkbox checked={allPicked ? true : picked.length > 0 ? "indeterminate" : false} disabled={!free.length} onCheckedChange={toggleAll}
                           aria-label="Select all finished reservations in this view" title="Select all collected or cancelled reservations in this view" />
+                        <span className="md:hidden">Select all</span>
                       </TH>
                     )}
                     <TH>Sales executive</TH><TH>Customer</TH><TH>Reservation period</TH><TH className="w-[26%]">Product</TH>{!branch && <TH>Branch</TH>}
-                    <TH align="right">Qty</TH><TH align="right">Collected</TH><TH align="right">Still reserved</TH><TH>Status</TH><TH><span className="sr-only">Actions</span></TH>
+                    <TH align="right">Qty</TH><TH align="right">Collected</TH><TH align="right" className="md:max-2xl:whitespace-normal">Still reserved</TH><TH>Status</TH><TH><span className="sr-only">Actions</span></TH>
                   </tr>
                 </THead>
                 <TBody>
                   {rows.map((r) => (
                     <TR key={r.id} className={cn("cursor-pointer hover:bg-slate-50", ids.has(r.id) && finished(r) && "bg-out-soft/60")} onClick={() => navigate(`/inventory/${r.product_id}`)}>
                       {isAdmin && (
-                        <TD onClick={(e) => e.stopPropagation()}>
+                        <TD cell="pick" onClick={(e) => e.stopPropagation()}>
                           {finished(r) ? <Checkbox checked={ids.has(r.id)} onCheckedChange={() => toggle(r.id)} aria-label={`Select reservation of ${r.customer}, ${r.code}`} />
                             : <span title="Still reserved. Cancel it first to delete it."><Checkbox disabled aria-label={`Reservation of ${r.customer}, ${r.code} is still open and can't be deleted`} /></span>}
                         </TD>
                       )}
-                      <TD>{r.executive}</TD>
-                      <TD className="font-medium">{r.customer}{r.remarks && <div className="text-[12px] font-normal text-slate-500">{r.remarks}</div>}</TD>
-                      <TD className="whitespace-nowrap tabular">{fmtDate(r.reserved_on)} to<div>{fmtDate(r.reserved_until)} <span className="text-slate-500">({days(r)})</span></div></TD>
-                      <TD><ProductName p={r} /><div><Code className="text-slate-500">{r.code}</Code></div></TD>
-                      {!branch && <TD>{r.branch}</TD>}
-                      <TD align="right" className="tabular">{r.qty}</TD>
-                      <TD align="right" className={cn("tabular", r.taken ? "text-in" : "text-slate-400")}>{r.taken}</TD>
-                      <TD align="right" className={cn("font-semibold tabular", !r.remaining && "text-slate-400")}>{r.remaining}</TD>
-                      <TD><ReservationState r={r} /></TD>
-                      <TD><ReservationActions r={r} /></TD>
+                      <TD label="Sales executive">{r.executive}</TD>
+                      <TD cell="title" className="font-medium">{r.customer}{r.remarks && <div className="text-[12px] font-normal text-slate-500">{r.remarks}</div>}</TD>
+                      <TD label="Period" className="whitespace-nowrap tabular">{fmtDate(r.reserved_on)} to <div className="max-md:inline">{fmtDate(r.reserved_until)} <span className="text-slate-500">({days(r)})</span></div></TD>
+                      <TD cell="wide" className="md:min-w-[200px]"><ProductName p={r} /><div><Code className="text-slate-500">{r.code}</Code></div></TD>
+                      {!branch && <TD label="Branch">{r.branch}</TD>}
+                      <TD align="right" label="Qty" className="tabular">{r.qty}</TD>
+                      <TD align="right" label="Collected" className={cn("tabular", r.taken ? "text-in" : "text-slate-400")}>{r.taken}</TD>
+                      <TD align="right" label="Still reserved" className={cn("font-semibold tabular", !r.remaining && "text-slate-400")}>{r.remaining}</TD>
+                      <TD cell="plain"><ReservationState r={r} /></TD>
+                      <TD cell="wide"><ReservationActions r={r} /></TD>
                     </TR>
                   ))}
                 </TBody>
                 <TFoot>
                   <tr>
                     <TD colSpan={(branch ? 4 : 5) + (isAdmin ? 1 : 0)} className="font-semibold">Total, {fmtNum(new Set(rows.map((r) => r.product_id)).size)} product{new Set(rows.map((r) => r.product_id)).size === 1 ? "" : "s"}</TD>
-                    <TD align="right" className="font-bold tabular">{fmtNum(sum("qty"))}</TD>
-                    <TD align="right" className="font-bold tabular">{fmtNum(sum("taken"))}</TD>
-                    <TD align="right" className="font-bold tabular">{fmtNum(sum("remaining"))}</TD>
-                    <TD colSpan={2} />
+                    <TD align="right" label="Qty" className="font-bold tabular">{fmtNum(sum("qty"))}</TD>
+                    <TD align="right" label="Collected" className="font-bold tabular">{fmtNum(sum("taken"))}</TD>
+                    <TD align="right" label="Still reserved" className="font-bold tabular">{fmtNum(sum("remaining"))}</TD>
+                    <TD colSpan={2} className="max-md:hidden" />
                   </tr>
                 </TFoot>
               </Table>

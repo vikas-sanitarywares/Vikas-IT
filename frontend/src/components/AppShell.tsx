@@ -1,6 +1,7 @@
 import * as React from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Navigate, NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowDownToLine, ArrowUpFromLine, Check, ClipboardCheck, ClipboardList, ChevronRight, ChevronsUpDown, History, KeyRound, LayoutDashboard, Layers, LogOut, MapPin, Package, Settings, AlertTriangle, BookmarkCheck, FileCheck2, RotateCw } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Check, ClipboardCheck, ClipboardList, ChevronLeft, ChevronRight, ChevronsUpDown, History, KeyRound, LayoutDashboard, Layers, LogOut, MapPin, Menu, Package, Settings, AlertTriangle, BookmarkCheck, FileCheck2, RotateCw, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useConfig, useReservations } from "@/lib/queries";
 import { EXPECTED_API_VERSION } from "@/lib/api";
@@ -32,7 +33,29 @@ const NAV = [
   { title: "Administration", items: [{ to: "/settings", label: "Settings", icon: Settings }] },
 ];
 
-function Sidebar() {
+const MenuContext = React.createContext<() => void>(() => {});
+
+/** Below 1024 wide there is no room for the menu beside the page: it opens over it. */
+function MenuDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="no-print fixed inset-0 z-40 bg-slate-950/40 lg:hidden" />
+        <DialogPrimitive.Content aria-describedby={undefined}
+          className="no-print fixed inset-y-0 left-0 z-50 flex w-[min(300px,86vw)] flex-col gap-4 overflow-y-auto overscroll-contain bg-white px-2.5 py-3 shadow-xl focus:outline-none lg:hidden">
+          <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
+          <DialogPrimitive.Close asChild>
+            <Button variant="ghost" size="icon" aria-label="Close menu" className="absolute right-2 top-3 size-10"><X /></Button>
+          </DialogPrimitive.Close>
+          <MenuItems />
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+/** What the menu holds, beside the page or over it. */
+function MenuItems() {
   const config = useConfig();
   const drafts = useMovementStore((s) => s.drafts);
   const { isAdmin, isViewer, isAccounts } = useAuth();
@@ -40,8 +63,8 @@ function Sidebar() {
   const nav = isViewer ? [{ title: "Main", items: NAV[0].items.filter((i) => i.to === "/inventory") }]
     : isAccounts ? NAV.filter((g) => g.title === "Accounts") : NAV.filter((g) => isAdmin || g.title !== "Accounts");
   return (
-    <aside className="no-print sticky top-0 flex h-screen w-[232px] shrink-0 flex-col gap-5 border-r border-slate-200 bg-white px-2.5 py-3.5">
-      <Link to="/" className="flex items-center gap-2.5 rounded-md px-1.5 py-1">
+    <>
+      <Link to="/" className="flex max-lg:mr-11 items-center gap-2.5 rounded-md px-1.5 py-1">
         <div className="grid size-8 place-items-center rounded-md bg-slate-900 text-[12px] font-bold text-white">VS</div>
         <div className="min-w-0 leading-tight">
           <div className="truncate text-[13.5px] font-semibold">{config.data?.shop ?? "Stock Register"}</div>
@@ -61,7 +84,7 @@ function Sidebar() {
                 end={"end" in it ? it.end : false}
                 className={({ isActive }) =>
                   cn(
-                    "flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900",
+                    "flex h-8 max-lg:h-10 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900",
                     isActive && "bg-slate-100 font-semibold text-slate-900",
                   )
                 }
@@ -84,7 +107,7 @@ function Sidebar() {
         </nav>
       ))}
       <UserMenu />
-    </aside>
+    </>
   );
 }
 
@@ -189,7 +212,7 @@ function ServerBanner() {
     text = "The app window is running an older version of the server. Close the black app window and start run.bat again, then reload this page.";
   if (!text) return null;
   return (
-    <div role="alert" className="no-print flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-[13px] text-amber-900">
+    <div role="alert" className="no-print flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-6 py-2.5 max-sm:px-4 text-[13px] text-amber-900">
       <AlertTriangle className="size-4 shrink-0 text-amber-600" />
       <span className="flex-1">{text}</span>
       <Button size="sm" variant="outline" onClick={() => location.reload()}>
@@ -204,7 +227,7 @@ function UpdateBanner() {
   const held = useUpdate((s) => s.held);
   if (!held) return null;
   return (
-    <div role="status" className="no-print flex items-center gap-3 border-b border-blue-200 bg-blue-50 px-6 py-2.5 text-[13px] text-blue-900">
+    <div role="status" className="no-print flex items-center gap-3 border-b border-blue-200 bg-blue-50 px-6 py-2.5 max-sm:px-4 text-[13px] text-blue-900">
       <RotateCw className="size-4 shrink-0 text-blue-600" />
       <span className="flex-1">A new version is ready. It loads by itself when the work on this page is finished.</span>
       <Button size="sm" variant="outline" onClick={loadNewVersion}>Load it now</Button>
@@ -213,8 +236,11 @@ function UpdateBanner() {
 }
 
 export function AppShell() {
-  const { isAdmin, isViewer, isAccounts } = useAuth();
+  const { branch, isAdmin, isViewer, isAccounts } = useAuth();
   const { pathname } = useLocation();
+  const [menu, setMenu] = React.useState(false);
+  const openMenu = React.useCallback(() => setMenu(true), []);
+  React.useEffect(() => setMenu(false), [pathname, branch]);
   // A view-only login has the product list and product pages, an accounts login the GST
   // comparison and its own password; the server refuses the rest.
   const gst = pathname === "/gst" || pathname.startsWith("/gst/");
@@ -222,40 +248,54 @@ export function AppShell() {
     : isAccounts ? gst || pathname === "/settings/account" : isAdmin || !gst;
   return (
     <div className="flex min-h-screen">
-      <Sidebar />
+      <aside className="no-print sticky top-0 flex h-screen w-[232px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-slate-200 bg-white px-2.5 py-3.5 max-lg:hidden">
+        <MenuItems />
+      </aside>
+      <MenuDrawer open={menu} onOpenChange={setMenu} />
       <div className="flex min-w-0 flex-1 flex-col">
         <ServerBanner />
         <UpdateBanner />
+        <MenuContext.Provider value={openMenu}>
         {allowed ? <Outlet /> : <Navigate to={isViewer ? "/inventory" : isAccounts ? "/gst" : "/"} replace />}
+        </MenuContext.Provider>
       </div>
     </div>
   );
 }
 
-/** Top bar of each page: breadcrumb on the left, actions on the right. */
+/** Top bar of each page: breadcrumb on the left, actions on the right; on a phone the actions come below it. */
 export function PageHeader({ crumbs, actions, noBranch }: { crumbs: { label: React.ReactNode; to?: string }[]; actions?: React.ReactNode; /** The page isn't about one branch's stock. */ noBranch?: boolean }) {
+  const openMenu = React.useContext(MenuContext);
+  const parent = crumbs[crumbs.length - 2];
   return (
-    <header className="no-print sticky top-0 z-20 flex h-13 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-6 backdrop-blur">
+    <>
+    <header className="no-print sticky top-0 z-20 flex h-13 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-6 backdrop-blur max-lg:pl-2 max-sm:gap-2 max-sm:pr-4">
       <div className="flex min-w-0 items-center gap-1.5 text-[14px]">
+        <Button variant="ghost" size="icon" aria-label="Open menu" className="size-10 shrink-0 lg:hidden [&_svg]:size-5" onClick={openMenu}><Menu /></Button>
+        {parent?.to && (
+          <Link to={parent.to} aria-label="Back" className="-ml-1.5 grid size-10 shrink-0 place-items-center rounded-md text-slate-600 sm:hidden"><ChevronLeft className="size-5" /></Link>
+        )}
         {crumbs.map((c, i) => {
           const last = i === crumbs.length - 1;
           return (
             <React.Fragment key={i}>
               {c.to && !last ? (
-                <Link to={c.to} className="text-slate-500 hover:text-slate-900">{c.label}</Link>
+                <Link to={c.to} className="shrink-0 text-slate-500 max-sm:hidden hover:text-slate-900">{c.label}</Link>
               ) : (
-                <span className={cn("truncate", last ? "font-semibold text-slate-900" : "text-slate-500")}>{c.label}</span>
+                <span className={cn("truncate", last ? "font-semibold text-slate-900" : "shrink-0 text-slate-500 max-sm:hidden")}>{c.label}</span>
               )}
-              {!last && <ChevronRight className="size-3.5 shrink-0 text-slate-400" />}
+              {!last && <ChevronRight className="size-3.5 shrink-0 text-slate-400 max-sm:hidden" />}
             </React.Fragment>
           );
         })}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {!noBranch && <BranchChip />}
-        {actions}
+        {actions && <div className="flex items-center gap-2 max-sm:hidden">{actions}</div>}
       </div>
     </header>
+    {actions && <div className="no-print flex gap-2 px-4 pt-3 *:flex-1 sm:hidden">{actions}</div>}
+    </>
   );
 }
 
@@ -263,13 +303,13 @@ export function PageHeader({ crumbs, actions, noBranch }: { crumbs: { label: Rea
 function BranchChip() {
   const { branch } = useAuth();
   return (
-    <span className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium",
+    <span className={cn("inline-flex h-7 max-w-[42vw] items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium",
       branch ? "border-slate-200 bg-slate-50 text-slate-700" : "border-blue-200 bg-blue-50 text-blue-800")}>
-      {branch ? <MapPin className="size-3.5" /> : <Layers className="size-3.5" />}{branch || "All branches"}
+      {branch ? <MapPin className="size-3.5 shrink-0" /> : <Layers className="size-3.5 shrink-0" />}<span className="truncate">{branch || "All branches"}</span>
     </span>
   );
 }
 
 export function PageBody({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) {
-  return <main className={cn("flex w-full flex-col gap-4 px-6 pb-8 pt-5", className)} {...p} />;
+  return <main className={cn("flex w-full flex-col gap-4 px-6 pb-8 pt-5 max-sm:gap-3 max-sm:px-4 max-sm:pt-3", className)} {...p} />;
 }

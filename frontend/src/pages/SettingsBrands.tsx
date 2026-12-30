@@ -39,16 +39,16 @@ export function Brands() {
         <Button type="submit" disabled={!name.trim() || busy}><Plus />Add brand</Button>
       </form>
       {list.isPending ? <Loading /> : list.isError ? <ErrorState error={list.error} onRetry={() => list.refetch()} /> : (
-        <Table>
+        <Table stack>
           <THead><tr><TH>Brand</TH><TH align="right" className="w-32">Products</TH><TH className="w-40" /></tr></THead>
           <TBody>
             {list.data.map((b) => (
               <TR key={b.name}>
-                <TD className="font-medium">{b.name}</TD>
-                <TD align="right" className="tabular">
+                <TD cell="title" className="font-medium">{b.name}</TD>
+                <TD align="right" label="Products" className="tabular">
                   {b.products ? <Link className="text-blue-700 hover:underline" to={`/inventory?brand=${encodeURIComponent(b.name)}`}>{fmtNum(b.products)}</Link> : 0}
                 </TD>
-                <TD align="right">
+                <TD align="right" cell="plain">
                   <Button variant="ghost" size="sm" onClick={() => setRemoving(b)}><Trash2 />Remove</Button>
                 </TD>
               </TR>

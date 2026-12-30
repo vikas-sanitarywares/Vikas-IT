@@ -42,7 +42,7 @@ export function BrandSelect({ value, onChange }: { value: string; onChange: (bra
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
       <Select ariaLabel="Brand" className="w-64" placeholder="Choose the brand" value={adding ? OTHER : value}
         onValueChange={(v) => { setAdding(v === OTHER); onChange(v === OTHER ? "" : v); }}
         options={[...names.map((b) => ({ value: b, label: b })), ...(isAdmin ? [{ value: OTHER, label: "Other brand…" }] : [])]} />

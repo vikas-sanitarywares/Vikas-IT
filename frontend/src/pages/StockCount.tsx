@@ -296,7 +296,7 @@ function StockCount({ branch }: { branch: string }) {
           <Field label={<>Counted by <span className="text-out" aria-hidden>*</span></>} className="w-[200px]">
             <Input value={countedBy} onChange={(e) => { setCountedBy(e.target.value); touched(); }} placeholder="Required" />
           </Field>
-          <Field label="Count date" className="w-[160px]">
+          <Field label="Count date" className="w-[160px] max-sm:basis-[calc(50%-6px)]">
             <Input type="date" value={d} max={today} onChange={(e) => { setDate(e.target.value); touched(); }} />
           </Field>
           <Field label="Remarks" className="min-w-[200px] flex-1">
@@ -338,7 +338,7 @@ function StockCount({ branch }: { branch: string }) {
           {lines.length === 0 ? (
             <EmptyState icon={ClipboardCheck} title="Nothing counted yet">Scan or search a product above to start counting.</EmptyState>
           ) : (
-            <Table>
+            <Table stack>
               <THead>
                 <tr>
                   <TH className="w-36">Product code</TH>
@@ -356,16 +356,16 @@ function StockCount({ branch }: { branch: string }) {
                   const { here, others } = earlier(l);
                   return (
                     <TR key={l.product.id} className={cn(flash === i && "row-flash")}>
-                      <TD><Code>{l.product.code}</Code></TD>
-                      <TD>
+                      <TD cell="plain"><Code>{l.product.code}</Code></TD>
+                      <TD cell="title">
                         <ProductName p={l.product} className="font-medium" />
                         {others.length > 0 && <div className="text-[12px] text-slate-500">Also on {others.map((r) => `${r.rack}: ${r.counted}`).join(", ")}. This rack is added.</div>}
                         {here && <div className="text-[12px] text-amber-700">Already counted {here.counted} on this rack in Count {here.no}. This replaces it.</div>}
                       </TD>
-                      <TD align="right" className={cn("tabular", reg < 0 ? "text-out" : "text-slate-600")}>{reg}</TD>
-                      <TD align="center">
-                        <div className={cn("inline-flex h-8 items-stretch overflow-hidden rounded-md border bg-white", l.counted === null ? "border-out" : "border-slate-200")}>
-                          <button type="button" aria-label="One less" className="grid w-8 cursor-pointer place-items-center text-slate-600 hover:bg-slate-50" onClick={() => setCounted(i, Math.max(0, (l.counted ?? 0) - 1))}><Minus className="size-3.5" /></button>
+                      <TD align="right" label="Register shows" className={cn("tabular", reg < 0 ? "text-out" : "text-slate-600")}>{reg}</TD>
+                      <TD align="center" label="Counted">
+                        <div className={cn("inline-flex h-8 items-stretch align-middle max-md:h-[42px] overflow-hidden rounded-md border bg-white", l.counted === null ? "border-out" : "border-slate-200")}>
+                          <button type="button" aria-label="One less" className="grid w-8 max-md:w-11 cursor-pointer place-items-center text-slate-600 hover:bg-slate-50" onClick={() => setCounted(i, Math.max(0, (l.counted ?? 0) - 1))}><Minus className="size-3.5" /></button>
                           <input
                             type="number"
                             min={0}
@@ -374,14 +374,14 @@ function StockCount({ branch }: { branch: string }) {
                             onChange={(e) => { const n = parseInt(e.target.value, 10); setCounted(i, Number.isNaN(n) ? null : Math.max(0, n)); }}
                             className="w-16 border-x border-slate-200 text-center text-[14px] font-semibold tabular outline-none"
                           />
-                          <button type="button" aria-label="One more" className="grid w-8 cursor-pointer place-items-center text-slate-600 hover:bg-slate-50" onClick={() => setCounted(i, (l.counted ?? 0) + 1)}><Plus className="size-3.5" /></button>
+                          <button type="button" aria-label="One more" className="grid w-8 max-md:w-11 cursor-pointer place-items-center text-slate-600 hover:bg-slate-50" onClick={() => setCounted(i, (l.counted ?? 0) + 1)}><Plus className="size-3.5" /></button>
                         </div>
                       </TD>
-                      <TD align="right" className={cn("font-semibold tabular", diff === null ? "text-slate-400" : diff > 0 ? "text-in" : diff < 0 ? "text-out" : "text-slate-500")}>
+                      <TD align="right" label="Adjustment" className={cn("font-semibold tabular", diff === null ? "text-slate-400" : diff > 0 ? "text-in" : diff < 0 ? "text-out" : "text-slate-500")}>
                         {diff === null ? "—" : diff === 0 ? "matches" : `${diff > 0 ? "+" : "−"}${Math.abs(diff)}`}
                       </TD>
-                      <TD>
-                        <button type="button" aria-label={`Remove ${l.product.code}`} className="grid size-7 cursor-pointer place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={() => { setLines((ls) => ls.filter((_, j) => j !== i)); touched(); }}><X className="size-4" /></button>
+                      <TD cell="corner">
+                        <button type="button" aria-label={`Remove ${l.product.code}`} className="grid size-7 max-md:size-10 cursor-pointer place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={() => { setLines((ls) => ls.filter((_, j) => j !== i)); touched(); }}><X className="size-4" /></button>
                       </TD>
                     </TR>
                   );
@@ -390,7 +390,7 @@ function StockCount({ branch }: { branch: string }) {
             </Table>
           )}
           {lines.length > 0 && (
-            <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 px-4 py-3 max-sm:[&>button]:ml-0 max-sm:[&>button]:flex-1">
               {missing.length > 0 && <span className="text-[12.5px] text-out">Enter the counted quantity for {missing.map((l) => l.product.code).join(", ")}.</span>}
               {!rack.trim() && <span className="text-[12.5px] text-out">Fill in the rack.</span>}
               {!countedBy.trim() && <span className="text-[12.5px] text-out">Fill in Counted by.</span>}

@@ -19,11 +19,13 @@ export function DialogContent({ className, children, title, description, ...prop
       <DialogPrimitive.Content
         className={cn(
           "fixed left-1/2 top-[12vh] z-50 w-[min(520px,94vw)] -translate-x-1/2 rounded-lg border border-slate-200 bg-white shadow-xl focus:outline-none",
+          // A small screen: use its full height, scroll inside, keep the title and buttons in sight.
+          "small:top-2 small:max-h-[calc(100dvh-1rem)] small:overflow-y-auto small:overscroll-contain",
           className,
         )}
         {...props}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 small:sticky small:top-0 small:z-20 small:rounded-t-lg small:bg-white small:py-3">
           <div className="min-w-0">
             <DialogPrimitive.Title className="text-[15px] font-semibold">{title}</DialogPrimitive.Title>
             {description ? (
@@ -49,7 +51,7 @@ export function DialogBody({ className, ...props }: React.HTMLAttributes<HTMLDiv
 }
 
 export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex justify-end gap-2 border-t border-slate-200 bg-slate-50/60 px-5 py-3 rounded-b-lg", className)} {...props} />;
+  return <div className={cn("flex justify-end gap-2 border-t border-slate-200 bg-slate-50/60 px-5 py-3 rounded-b-lg small:sticky small:bottom-0 small:z-20 small:bg-slate-50 max-sm:flex-wrap max-sm:*:flex-1", className)} {...props} />;
 }
 
 /** A yes / no question in a dialog, used before anything that can't be undone. */
@@ -113,7 +115,7 @@ export function Select({ value, onValueChange, options, className, prefix, ariaL
       <SelectPrimitive.Trigger
         aria-label={ariaLabel}
         className={cn(
-          "inline-flex h-8.5 items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-[13px] shadow-xs cursor-pointer",
+          "inline-flex h-8.5 max-md:h-10 items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-[13px] shadow-xs cursor-pointer",
           "focus:border-blue-500 focus:ring-3 focus:ring-blue-500/15 data-[placeholder]:text-slate-400",
           className,
         )}
@@ -127,13 +129,13 @@ export function Select({ value, onValueChange, options, className, prefix, ariaL
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
-        <SelectPrimitive.Content position="popper" sideOffset={4} className="z-50 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border border-slate-200 bg-white p-1 shadow-lg">
+        <SelectPrimitive.Content position="popper" sideOffset={4} className="z-50 max-h-[var(--radix-select-content-available-height)] min-w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-1rem)] overflow-hidden rounded-md border border-slate-200 bg-white p-1 shadow-lg">
           <SelectPrimitive.Viewport>
             {options.map((o) => (
               <SelectPrimitive.Item
                 key={o.value}
                 value={enc(o.value)}
-                className="relative flex h-8 cursor-pointer select-none items-center rounded px-2 pr-7 text-[13px] outline-none data-[highlighted]:bg-slate-100"
+                className="relative flex h-8 max-md:h-10 cursor-pointer select-none items-center rounded px-2 pr-7 text-[13px] outline-none data-[highlighted]:bg-slate-100"
               >
                 <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
                 <SelectPrimitive.ItemIndicator className="absolute right-2">
@@ -159,7 +161,7 @@ export function DropdownMenuContent({ className, ...props }: React.ComponentProp
       <DropdownPrimitive.Content
         sideOffset={4}
         align="end"
-        className={cn("z-50 min-w-48 rounded-md border border-slate-200 bg-white p-1 shadow-lg", className)}
+        className={cn("z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border border-slate-200 bg-white p-1 shadow-lg", className)}
         {...props}
       />
     </DropdownPrimitive.Portal>
@@ -177,7 +179,7 @@ export function DropdownMenuCheckboxItem({ checked, onCheckedChange, children, d
       disabled={disabled}
       onCheckedChange={onCheckedChange}
       onSelect={(e) => e.preventDefault()}
-      className="relative flex h-8 cursor-pointer select-none items-center rounded pl-7 pr-2 text-[13px] outline-none data-[highlighted]:bg-slate-100 data-[disabled]:opacity-50"
+      className="relative flex h-8 max-md:h-10 cursor-pointer select-none items-center rounded pl-7 pr-2 text-[13px] outline-none data-[highlighted]:bg-slate-100 data-[disabled]:opacity-50"
     >
       <DropdownPrimitive.ItemIndicator className="absolute left-2">
         <Check className="size-3.5" />
@@ -191,7 +193,7 @@ export function DropdownMenuItem({ className, ...props }: React.ComponentProps<t
   return (
     <DropdownPrimitive.Item
       className={cn(
-        "flex h-8 cursor-pointer select-none items-center gap-2 rounded px-2 text-[13px] outline-none data-[highlighted]:bg-slate-100 [&_svg]:size-4 [&_svg]:text-slate-500",
+        "flex h-8 max-lg:h-10 cursor-pointer select-none items-center gap-2 rounded px-2 text-[13px] outline-none data-[highlighted]:bg-slate-100 [&_svg]:size-4 [&_svg]:text-slate-500",
         className,
       )}
       {...props}

@@ -118,15 +118,15 @@ export default function Overview() {
 
         <Card className="flex flex-wrap items-center gap-2.5 p-3">
           <ProductPicker
-            className="min-w-[280px] flex-1"
+            className="min-w-[280px] flex-1 max-sm:min-w-full"
             inputClassName="h-9.5"
             placeholder="Look up a product: scan a barcode or type a name or code"
             onPick={(p) => navigate(`/inventory/${p.id}`)}
           />
-          <Button variant="outline" className="h-9.5 text-in" asChild>
+          <Button variant="outline" className="h-9.5 text-in max-sm:flex-1" asChild>
             <Link to="/stock-in"><ArrowDownToLine className="text-in" />Receive stock</Link>
           </Button>
-          <Button variant="outline" className="h-9.5 text-out" asChild>
+          <Button variant="outline" className="h-9.5 text-out max-sm:flex-1" asChild>
             <Link to="/stock-out"><ArrowUpFromLine className="text-out" />Issue stock</Link>
           </Button>
         </Card>
@@ -139,18 +139,18 @@ export default function Overview() {
               description="Sold before their stock was entered. Enter the Stock In for these to bring them back to normal."
               actions={<Button size="sm" variant="outline" asChild><Link to="/stock-in"><ArrowDownToLine className="text-in" />Stock In</Link></Button>}
             />
-            <Table>
+            <Table stack>
               <THead>
                 <tr><TH>Product</TH><TH className="w-40">Code</TH>{!branch && <TH className="w-28">Branch</TH>}<TH align="right" className="w-36">Sold before stock-in</TH><TH className="w-32">Since</TH></tr>
               </THead>
               <TBody>
                 {s.waiting!.map((w) => (
                   <TR key={`${w.product_id}-${w.branch}`} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/inventory/${w.product_id}`)}>
-                    <TD className="font-medium"><ProductName p={w} /></TD>
-                    <TD><Code>{w.code}</Code></TD>
-                    {!branch && <TD>{w.branch}</TD>}
-                    <TD align="right" className="font-semibold text-amber-700">{w.owed}</TD>
-                    <TD className="tabular text-slate-600">{fmtDate(w.since)}</TD>
+                    <TD cell="title" className="font-medium"><ProductName p={w} /></TD>
+                    <TD cell="plain"><Code>{w.code}</Code></TD>
+                    {!branch && <TD label="Branch">{w.branch}</TD>}
+                    <TD align="right" label="Sold before stock-in" className="font-semibold text-amber-700">{w.owed}</TD>
+                    <TD label="Since" className="tabular text-slate-600">{fmtDate(w.since)}</TD>
                   </TR>
                 ))}
               </TBody>
@@ -174,7 +174,7 @@ export default function Overview() {
               Use <Link to="/stock-in" className="text-blue-700 hover:underline">Stock In</Link> or <Link to="/stock-out" className="text-blue-700 hover:underline">Stock Out</Link> to record the first one.
             </EmptyState>
           ) : (
-            <Table>
+            <Table stack>
               <THead>
                 <tr>
                   <TH className="w-26">Date</TH>
@@ -188,16 +188,16 @@ export default function Overview() {
                 {s!.recent.map((m) => {
                   return (
                     <TR key={m.id} className="cursor-pointer hover:bg-slate-50" onClick={() => navigate(`/inventory/${m.product_id}`)}>
-                      <TD className="whitespace-nowrap text-slate-600 tabular">{fmtDate(m.date)}</TD>
-                      <TD className="py-1.5">
+                      <TD cell="plain" className="whitespace-nowrap text-slate-600 tabular">{fmtDate(m.date)}</TD>
+                      <TD cell="title" className="py-1.5">
                         <ProductName p={m} className="block font-medium" />
                         <span className="block text-[12px] text-slate-500"><Code className="text-slate-500">{m.code}</Code>{!branch && ` · ${m.branch}`}</span>
                       </TD>
-                      <TD className="py-1.5">
-                        <span className="flex flex-col items-start gap-0.5"><MovementDirection m={m} />{!isReservation(m) && <ReasonText m={m} />}</span>
+                      <TD cell="plain" className="py-1.5">
+                        <span className="flex flex-col items-start gap-0.5 max-md:flex-row max-md:items-center max-md:gap-2"><MovementDirection m={m} />{!isReservation(m) && <ReasonText m={m} />}</span>
                       </TD>
-                      <TD align="right"><MovementQty m={m} /></TD>
-                      <TD className="max-w-44 truncate text-slate-600" title={m.party}>
+                      <TD align="right" label="Qty"><MovementQty m={m} /></TD>
+                      <TD cell="wide" className="max-w-44 truncate text-slate-600" title={m.party}>
                         {m.party || <span className="text-slate-400">—</span>}
                         {m.voucher_no && <span className="text-slate-400"> · {m.voucher_no}</span>}
                       </TD>

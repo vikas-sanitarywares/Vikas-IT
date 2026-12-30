@@ -71,7 +71,7 @@ export default function GstComparePage() {
               <FilePick file={own} onFile={pick(setOwn)} format="gstOwn" />
             </div>
           </div>
-          <label className="flex cursor-pointer items-start gap-2.5 px-4 pb-4 text-[13px]">
+          <label className="flex min-h-10 cursor-pointer items-start gap-2.5 px-4 pb-4 text-[13px]">
             <input type="checkbox" className="mt-0.5 size-4 accent-slate-900" checked={amended} disabled={!!busy}
               onChange={(e) => { setAmended(e.target.checked); if (done) void compare(e.target.checked); }} />
             <span>

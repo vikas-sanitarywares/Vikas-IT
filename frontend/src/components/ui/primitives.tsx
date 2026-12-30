@@ -5,14 +5,16 @@ import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { AlertTriangle, Check, Info, Loader2, Minus, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { isTouch } from "@/lib/touch";
 import { Button } from "./button";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
-  ({ className, ...props }, ref) => (
+  ({ className, autoFocus, ...props }, ref) => (
     <input
       ref={ref}
+      autoFocus={autoFocus && !isTouch()}
       className={cn(
-        "h-8.5 w-full min-w-0 rounded-md border border-slate-200 bg-white px-2.5 text-[13px] text-slate-900 shadow-xs",
+        "h-8.5 max-md:h-10 w-full min-w-0 rounded-md border border-slate-200 bg-white px-2.5 text-[13px] text-slate-900 shadow-xs",
         "placeholder:text-slate-400 transition-[border-color,box-shadow]",
         "focus:border-blue-500 focus:ring-3 focus:ring-blue-500/15 disabled:opacity-50",
         className,
@@ -27,10 +29,10 @@ export function Label({ className, ...props }: React.ComponentProps<typeof Label
   return <LabelPrimitive.Root className={cn("text-[12px] font-medium text-slate-600", className)} {...props} />;
 }
 
-/** Label above a control. */
+/** Label above a control. On a phone it takes the full width, unless the page says `max-sm:basis-…`. */
 export function Field({ label, hint, className, children }: { label: React.ReactNode; hint?: React.ReactNode; className?: string; children: React.ReactNode }) {
   return (
-    <label className={cn("flex min-w-0 flex-col gap-1.5", className)}>
+    <label className={cn("flex min-w-0 flex-col gap-1.5 max-sm:min-w-0 max-sm:basis-full", className)}>
       <span className="text-[12px] font-medium text-slate-600">{label}</span>
       {children}
       {hint && <span className="text-[12px] text-slate-500">{hint}</span>}
@@ -42,7 +44,7 @@ export function Checkbox({ className, ...props }: React.ComponentProps<typeof Ch
   return (
     <CheckboxPrimitive.Root
       className={cn(
-        "peer size-4 shrink-0 rounded-[4px] border border-slate-300 bg-white shadow-xs focus-visible:ring-2 focus-visible:ring-blue-500/40",
+        "peer relative size-4 max-md:size-5 max-md:after:absolute max-md:after:-inset-2.5 shrink-0 rounded-[4px] border border-slate-300 bg-white shadow-xs focus-visible:ring-2 focus-visible:ring-blue-500/40",
         "data-[state=checked]:border-slate-900 data-[state=checked]:bg-slate-900 data-[state=checked]:text-white cursor-pointer",
         "data-[state=indeterminate]:border-slate-900 data-[state=indeterminate]:bg-slate-900 data-[state=indeterminate]:text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-50",
         className,
@@ -82,12 +84,12 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 
 export function CardHeader({ title, description, actions, className }: { title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3", className)}>
+    <div className={cn("flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 max-sm:flex-wrap", className)}>
       <div className="min-w-0">
         <h2 className="text-[14px] font-semibold">{title}</h2>
         {description && <p className="mt-0.5 text-[12.5px] text-slate-500">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && <div className="flex shrink-0 items-center gap-2 max-sm:max-w-full max-sm:shrink max-sm:flex-wrap">{actions}</div>}
     </div>
   );
 }
@@ -203,7 +205,7 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
             aria-checked={on}
             onClick={() => onChange(o.value)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-2.5 font-medium transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-blue-500/40 [&_svg]:size-3.5",
+              "inline-flex items-center gap-1.5 rounded-md px-2.5 max-md:h-10 font-medium transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-blue-500/40 [&_svg]:size-3.5",
               size === "sm" ? "h-6.5 text-[12.5px]" : "h-7.5 text-[13px]",
               on ? "bg-white text-slate-900 shadow-xs ring-1 ring-slate-200" : "text-slate-600 hover:text-slate-900",
               on && o.tone === "in" && "text-in",

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { ScanInput } from "@/components/ScanInput";
-import { NavLink, Navigate, useParams } from "react-router-dom";
+import { NavLink, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Barcode, FileUp, History, KeyRound, MapPin, PackagePlus, Tag, Trash2, Users as UsersIcon, Warehouse } from "lucide-react";
 import { done, failed } from "@/lib/notify";
@@ -15,7 +15,7 @@ import { ImportList } from "@/components/ImportList";
 import { ProductImport } from "@/components/ProductImport";
 import { Button } from "@/components/ui/button";
 import { Callout, Card, CardHeader, Checkbox, Code, EmptyState, ErrorState, Field, Input, Loading } from "@/components/ui/primitives";
-import { ConfirmDialog } from "@/components/ui/overlays";
+import { ConfirmDialog, Select } from "@/components/ui/overlays";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ProductName, ProductPicker } from "@/components/products";
 import { api, ApiError, type Product } from "@/lib/api";
@@ -36,6 +36,7 @@ const SECTIONS = [
 ];
 
 export default function SettingsPage() {
+  const navigate = useNavigate();
   const { section } = useParams();
   const { isAdmin, isAccounts, branch } = useAuth();
   const allowed = SECTIONS.filter((x) => isAdmin || !x.admin);
@@ -45,8 +46,10 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader crumbs={[{ label: "Settings", to: "/settings" }, { label: s.label }]} noBranch={isAccounts} />
-      <PageBody className="flex-row items-start gap-6">
-        <nav className="sticky top-[72px] flex w-[220px] shrink-0 flex-col gap-0.5" aria-label="Settings">
+      <PageBody className="flex-row items-start gap-6 max-lg:flex-col max-lg:items-stretch">
+        <Select ariaLabel="Settings section" className="w-full font-medium lg:hidden" value={s.id} onValueChange={(v) => navigate(`/settings/${v}`)}
+          options={allowed.map((x) => ({ value: x.id, label: x.label }))} />
+        <nav className="sticky top-[72px] flex max-lg:hidden w-[220px] shrink-0 flex-col gap-0.5" aria-label="Settings">
           {allowed.map((x) => (
             <NavLink
               key={x.id}
@@ -65,7 +68,7 @@ export default function SettingsPage() {
             branch ? (
               <>
                 <div className="flex items-center gap-2 text-[13px] text-slate-600">
-                  <MapPin className="size-4 text-slate-500" />This changes stock at <b className="text-slate-900">{branch}</b> only. Switch branch in the sidebar for the other branch.
+                  <MapPin className="size-4 shrink-0 text-slate-500" /><span>This changes stock at <b className="text-slate-900">{branch}</b> only. Switch branch in the menu for the other branch.</span>
                 </div>
                 <El key={branch} />
               </>
@@ -146,10 +149,10 @@ function OpeningStock() {
               </div>
             </div>
             <div className="flex flex-wrap items-end gap-3">
-              <Field label="Opening quantity" className="w-[160px]">
+              <Field label="Opening quantity" className="w-[160px] max-sm:basis-[calc(50%-6px)]">
                 <Input type="number" min={0} value={qty} onChange={(e) => setQty(e.target.value)} autoFocus onKeyDown={(e) => e.key === "Enter" && valid && change !== 0 && (p.opening ? setAsk(true) : save())} />
               </Field>
-              <Field label="As of date" className="w-[160px]">
+              <Field label="As of date" className="w-[160px] max-sm:basis-[calc(50%-6px)]">
                 <Input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
               </Field>
               <Button disabled={!valid || busy || (change === 0 && p.opening > 0)} onClick={() => (p.opening ? setAsk(true) : save())}>Save opening stock</Button>
@@ -214,7 +217,7 @@ function OpeningImport() {
         </Callout>
         <FilePick file={file} onFile={(f) => { setFile(f); setOutcome(null); }} format="opening" />
         <div className="flex items-end gap-3">
-          <Field label="As of date" className="w-[160px]">
+          <Field label="As of date" className="w-[160px] max-sm:basis-[calc(50%-6px)]">
             <Input type="date" value={d} max={today} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <Button disabled={!file || busy} onClick={() => setAsk(true)}>{busy ? "Importing…" : "Import opening stock"}</Button>
@@ -324,19 +327,19 @@ function BarcodeMapping() {
       </Card>
       <BarcodeImport onSaved={refresh} />
       <Card className="overflow-hidden">
-        <CardHeader title="Linked barcodes" actions={<ScanInput value={filter} onText={setFilter} placeholder="Filter" className="h-7.5 w-48" />} />
+        <CardHeader title="Linked barcodes" actions={<ScanInput value={filter} onText={setFilter} placeholder="Filter" className="h-7.5 w-48 max-sm:w-full" />} />
         {links.isPending ? <Loading /> : links.isError ? <ErrorState error={links.error} onRetry={() => links.refetch()} /> : rows.length === 0 ? (
           <EmptyState icon={Barcode} title={filter ? "No linked barcode matches" : "No extra barcodes linked yet"}>Product codes always scan; only extra barcodes appear here.</EmptyState>
         ) : (
-          <Table>
+          <Table stack>
             <THead><tr><TH className="w-56">Barcode</TH><TH className="w-40">Product code</TH><TH>Product description</TH><TH className="w-12" /></tr></THead>
             <TBody>
               {rows.map((l) => (
                 <TR key={l.barcode}>
-                  <TD><Code>{l.barcode}</Code></TD>
-                  <TD><Code>{l.code}</Code></TD>
-                  <TD><ProductName p={l} /></TD>
-                  <TD align="center"><Button variant="ghost" size="icon-sm" aria-label={`Remove ${l.barcode}`} onClick={() => setUnlink(l.barcode)}><Trash2 /></Button></TD>
+                  <TD cell="title"><Code>{l.barcode}</Code></TD>
+                  <TD label="Scans as"><Code>{l.code}</Code></TD>
+                  <TD cell="plain"><ProductName p={l} /></TD>
+                  <TD align="center" cell="corner"><Button variant="ghost" size="icon-sm" aria-label={`Remove ${l.barcode}`} onClick={() => setUnlink(l.barcode)}><Trash2 /></Button></TD>
                 </TR>
               ))}
             </TBody>

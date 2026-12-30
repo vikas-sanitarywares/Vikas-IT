@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-[13px] font-medium transition-colors " +
     "focus-visible:ring-2 focus-visible:ring-blue-500/40 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-45 " +
-    "[&_svg]:size-4 [&_svg]:shrink-0 cursor-pointer select-none",
+    "[&_svg]:size-4 [&_svg]:shrink-0 cursor-pointer select-none max-md:min-h-10",
   {
     variants: {
       variant: {
@@ -16,14 +16,14 @@ const buttonVariants = cva(
         in: "bg-in text-white hover:bg-green-800 shadow-xs",
         out: "bg-out text-white hover:bg-red-800 shadow-xs",
         danger: "bg-out text-white hover:bg-red-800 shadow-xs",
-        link: "text-blue-700 hover:text-blue-800 hover:underline underline-offset-2 px-0 h-auto",
+        link: "text-blue-700 hover:text-blue-800 hover:underline underline-offset-2 px-0 h-auto max-md:min-h-0",
       },
       size: {
         default: "h-8.5 px-3",
         sm: "h-7.5 px-2.5 text-[12.5px]",
         lg: "h-10.5 px-4 text-[14px] font-semibold",
-        icon: "size-8",
-        "icon-sm": "size-7",
+        icon: "size-8 max-md:size-10",
+        "icon-sm": "size-7 max-md:size-10",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

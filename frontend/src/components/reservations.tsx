@@ -40,7 +40,7 @@ export function StockWithReserved({ p, onOpen }: { p: Product; onOpen?: (p: Prod
       {p.balance}<span className="px-0.5 font-normal text-slate-400">/</span>
       {onOpen ? (
         <button type="button" aria-label={`${p.reserved} reserved. Show who for`}
-          className="cursor-pointer rounded bg-amber-100 px-1.5 font-semibold text-amber-800 hover:bg-amber-200"
+          className="max-md:relative max-md:after:absolute max-md:after:-inset-2.5 cursor-pointer rounded bg-amber-100 px-1.5 font-semibold text-amber-800 hover:bg-amber-200"
           onClick={(e) => { e.stopPropagation(); onOpen(p); }}>{p.reserved}</button>
       ) : <span className="rounded bg-amber-100 px-1.5 text-amber-800">{p.reserved}</span>}
     </span>
@@ -68,7 +68,7 @@ export function ReservationActions({ r, onLeave }: { r: Reservation; onLeave?: (
     finally { setBusy(false); }
   };
   return (
-    <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+    <div className="flex justify-end gap-1.5 md:max-2xl:flex-col" onClick={(e) => e.stopPropagation()}>
       {branch && (
         <Button size="sm" variant="outline" onClick={() => {
           update("OUT", () => ({ mode: "handover", handover: r.no, values: { party: r.customer } }));
@@ -149,18 +149,18 @@ export function ProductReservationsDialog({ product, onClose }: { product: Produ
       <DialogContent className="w-[min(1000px,96vw)]" title={<>Reserved: <ProductName p={product} /></>} description={<Code>{product.code}</Code>}>
         {list.isPending ? <Loading /> : list.isError ? <ErrorState error={list.error} onRetry={() => list.refetch()} />
           : list.data.length === 0 ? <DialogBody>Nothing is reserved any more.</DialogBody> : (
-          <Table wrapperClassName="max-h-[60vh]">
+          <Table stack wrapperClassName="max-h-[60vh] small:max-h-none">
             <THead><tr><TH>Customer</TH><TH>Sales executive</TH>{!branch && <TH>Branch</TH>}<TH align="right">Qty</TH><TH>Reserved until</TH><TH>Status</TH><TH><span className="sr-only">Actions</span></TH></tr></THead>
             <TBody>
               {list.data.map((r) => (
                 <TR key={r.id}>
-                  <TD className="font-medium">{r.customer}{r.remarks && <div className="text-[12px] font-normal text-slate-500">{r.remarks}</div>}</TD>
-                  <TD>{r.executive}</TD>
-                  {!branch && <TD>{r.branch}</TD>}
-                  <TD align="right" className="font-semibold tabular">{r.remaining}</TD>
-                  <TD className="whitespace-nowrap tabular">{fmtDate(r.reserved_until)}</TD>
-                  <TD><ReservationState r={r} /></TD>
-                  <TD><ReservationActions r={r} onLeave={onClose} /></TD>
+                  <TD cell="title" className="font-medium">{r.customer}{r.remarks && <div className="text-[12px] font-normal text-slate-500">{r.remarks}</div>}</TD>
+                  <TD label="Sales executive">{r.executive}</TD>
+                  {!branch && <TD label="Branch">{r.branch}</TD>}
+                  <TD align="right" label="Qty" className="font-semibold tabular">{r.remaining}</TD>
+                  <TD label="Reserved until" className="whitespace-nowrap tabular">{fmtDate(r.reserved_until)}</TD>
+                  <TD cell="plain"><ReservationState r={r} /></TD>
+                  <TD cell="wide"><ReservationActions r={r} onLeave={onClose} /></TD>
                 </TR>
               ))}
             </TBody>
@@ -196,18 +196,18 @@ export function OverdueReservations() {
         <h2 className="text-[14px] font-semibold">Does the customer still want these?</h2>
         <p className="text-[12.5px] text-slate-600">The reserved date has passed. The stock stays held until you continue or release it.</p>
       </div>
-      <Table wrapperClassName="max-h-[50vh]">
+      <Table stack wrapperClassName="max-h-[50vh]">
         <THead><tr><TH>Customer</TH><TH>Sales executive</TH><TH>Product</TH>{!branch && <TH>Branch</TH>}<TH align="right">Qty</TH><TH>Reserved until</TH><TH><span className="sr-only">Answer</span></TH></tr></THead>
         <TBody>
           {list.data.map((r) => (
             <TR key={r.id}>
-              <TD className="font-medium">{r.customer}</TD>
-              <TD>{r.executive}</TD>
-              <TD><ProductName p={r} /> <Code className="text-slate-500">{r.code}</Code></TD>
-              {!branch && <TD>{r.branch}</TD>}
-              <TD align="right" className="font-semibold tabular">{r.remaining}</TD>
-              <TD className="whitespace-nowrap tabular">{fmtDate(r.reserved_until)}</TD>
-              <TD>
+              <TD cell="title" className="font-medium">{r.customer}</TD>
+              <TD label="Sales executive">{r.executive}</TD>
+              <TD cell="wide"><ProductName p={r} /> <Code className="text-slate-500">{r.code}</Code></TD>
+              {!branch && <TD label="Branch">{r.branch}</TD>}
+              <TD align="right" label="Qty" className="font-semibold tabular">{r.remaining}</TD>
+              <TD label="Reserved until" className="whitespace-nowrap tabular">{fmtDate(r.reserved_until)}</TD>
+              <TD cell="wide">
                 <div className="flex justify-end gap-1.5">
                   <Button size="sm" disabled={busy !== null} onClick={() => act(r, true)}>Continue {RESERVE_DAYS} days</Button>
                   <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => act(r, false)}>Release stock</Button>

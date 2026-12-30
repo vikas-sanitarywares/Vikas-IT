@@ -2,6 +2,11 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/jetbrains-mono";
 
+/* Phones, upright tablets, and phones held sideways. Only on screen: paper is this narrow too. */
+@custom-variant small {
+  @media screen and (max-width: 1023px), screen and (max-height: 500px) { @slot; }
+}
+
 @theme {
   --font-sans: "Inter Variable", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
@@ -40,3 +45,39 @@
   .print-plain { border: 0 !important; box-shadow: none !important; }
 }
 .print-only { display: none; }
+
+/* A smaller text makes an iPhone zoom in when the box is touched. */
+@media screen and (max-width: 767px), screen and (pointer: coarse) {
+  input:not([type="checkbox"]), textarea, select { font-size: 16px !important; }
+}
+/* No list scrolling inside a page that is hardly taller than the list's own header. */
+@media screen and (max-height: 500px) {
+  [data-table] { max-height: none !important; }
+}
+
+/* <Table stack>: on a phone each row is a card. The title comes first, then every other
+   cell with its label. Paper keeps the table. */
+@media screen and (max-width: 767px) {
+  [data-table]:has(> .stack) { max-height: none !important; }
+  .stack, .stack > thead, .stack > tbody, .stack > tfoot { display: block; }
+  .stack > thead:not(:has(th[data-keep])), .stack > thead th:not([data-keep]) { display: none; }
+  .stack > thead > tr { display: flex; align-items: center; gap: 1.25rem; overflow-x: auto; padding: 0 1rem; background: var(--color-slate-50); border-bottom: 1px solid var(--color-slate-200); }
+  .stack > thead th { position: static; display: flex; flex-shrink: 0; align-items: center; gap: .5rem; width: auto; height: 2.75rem; padding: 0; border: 0; }
+  .stack > thead th button:not([role]) { height: 100%; }
+
+  .stack > tbody > tr, .stack > tfoot > tr { --pick: 0px; --corner: 0px; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--color-slate-200); }
+  .stack > tbody > tr:last-child { border-bottom: 0; }
+  .stack > tfoot > tr { background: var(--color-slate-50); border-top: 1px solid var(--color-slate-200); }
+  .stack > tbody > tr:has(> [data-cell="pick"]) { --pick: 2.5rem; }
+  .stack > tbody > tr:has(> [data-cell="corner"]) { --corner: 3.5rem; }
+  .stack > * > tr > td { display: block; width: auto; min-width: 0; max-width: 100%; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .stack > * > tr > td:empty { display: none; }
+  .stack .row-flash { animation: row-flash 1.2s ease-out; }
+  .stack .row-flash > td { animation: none; }
+  .stack > * > tr > td[colspan], .stack > * > tr > td[data-cell="wide"] { flex-basis: 100%; }
+  .stack > * > tr > td[data-cell="pick"] { order: -3; width: 1.5rem; }
+  .stack > * > tr > td[data-cell="title"] { order: -2; flex: 1 1 calc(100% - var(--pick) - var(--corner) - 1px); }
+  .stack > * > tr > td[data-cell="corner"] { order: -1; width: 2.5rem; }
+  .stack > * > tr > td[data-label]::before { content: attr(data-label) " "; margin-right: .25rem; color: var(--color-slate-500); font: normal 400 12px var(--font-sans); }
+  .stack td[data-cell="wide"] > .justify-end { justify-content: flex-start; flex-wrap: wrap; margin-top: .25rem; }
+}

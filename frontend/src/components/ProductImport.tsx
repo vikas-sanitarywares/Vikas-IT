@@ -109,7 +109,7 @@ function ImportSteps({ onImported }: { onImported?: () => void }) {
               <ImportList title="Left out" tone="out" rows={check.problems}>{left}</ImportList>
               {!save && !check.same.length && !check.clashes.length && !check.problems.length && <Callout tone="warn" title="No products found">The file has the right columns but no products under them.</Callout>}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button disabled={busy || !save} onClick={() => send(true)}>{busy ? "Importing…" : save ? `Import ${products(save)} as ${check.brand}` : "Nothing to import"}</Button>
               <Button variant="outline" disabled={busy} onClick={() => setCheck(null)}>Cancel</Button>
             </div>

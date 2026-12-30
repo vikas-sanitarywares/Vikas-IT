@@ -48,7 +48,7 @@ export function Branches() {
           actions={<Button size="sm" onClick={() => setAdding(true)}><Plus />Add branch</Button>}
         />
         {list.isPending ? <Loading /> : list.isError ? <ErrorState error={list.error} onRetry={() => list.refetch()} /> : (
-          <Table>
+          <Table stack>
             <THead>
               <tr><TH>Branch</TH><TH className="w-28">Type</TH><TH align="right" className="w-32">Stock entries</TH><TH align="right" className="w-32">Staff accounts</TH><TH className="w-48" /></tr>
             </THead>
@@ -62,14 +62,14 @@ export function Branches() {
                   </TR>
                   {g.list.map((b) => (
                     <TR key={b.id}>
-                      <TD className="pl-10 font-medium">
+                      <TD cell="title" className="pl-10 font-medium">
                         <span className="inline-flex items-center gap-2"><BranchIcon kind={b.kind} className="size-4 text-slate-500" />{b.name}</span>
                         {b.is_default && <Badge className="ml-2" tone="blue">Default</Badge>}
                       </TD>
-                      <TD>{b.kind ? KIND_LABEL[b.kind] : <span className="text-slate-500">Not set</span>}</TD>
-                      <TD align="right" className="tabular">{fmtNum(b.entries)}</TD>
-                      <TD align="right" className="tabular">{fmtNum(b.staff)}</TD>
-                      <TD align="right">
+                      <TD label="Type">{b.kind ? KIND_LABEL[b.kind] : <span className="text-slate-500">Not set</span>}</TD>
+                      <TD align="right" label="Stock entries" className="tabular">{fmtNum(b.entries)}</TD>
+                      <TD align="right" label="Staff accounts" className="tabular">{fmtNum(b.staff)}</TD>
+                      <TD align="right" cell="wide">
                         <div className="flex justify-end gap-1">
                           <Button variant="ghost" size="sm" onClick={() => setEditing(b)}><Pencil />Edit</Button>
                           {!b.is_default && (

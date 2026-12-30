@@ -13,6 +13,7 @@ import { PartyInput } from "@/components/PartyInput";
 import { RESERVE_DAYS, ReservationState, StockWithReserved } from "@/components/reservations";
 import { useAuth } from "@/components/AuthGate";
 import { ChooseBranch } from "@/components/ChooseBranch";
+import { isTouch } from "@/lib/touch";
 import { api, ApiError, type Direction, type Product, type Reservation, type ReservedConflict } from "@/lib/api";
 import { missingDetails, REASON_FIELDS, useMovementStore, type Draft, type FieldKey, type Line } from "@/lib/movement";
 import { useConfig, useProducts, useRefreshStock, useReservations, useWaiting } from "@/lib/queries";
@@ -119,7 +120,8 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
   const waiting = useWaiting();
   const owedMap = React.useMemo(() => new Map((waiting.data ?? []).map((w) => [w.product_id, w])), [waiting.data]);
 
-  const focusScan = React.useCallback(() => setTimeout(() => scanRef.current?.focus(), 0), []);
+  // On a phone this would open the keyboard; there the box keeps the focus once it was touched.
+  const focusScan = React.useCallback(() => { if (!isTouch()) setTimeout(() => scanRef.current?.focus(), 0); }, []);
   React.useEffect(() => { focusScan(); setFeedback(null); setResult(null); }, [dir, focusScan]);
 
   // Latest stock for each product, so a list kept from earlier shows today's numbers.
@@ -334,6 +336,9 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
   const tone = dir === "IN" ? "in" : "out";
   const Icon = copy.icon;
   const fieldsShown = !!rc;
+  const summaryRef = React.useRef<HTMLHeadingElement>(null);
+  const total = units ? `${mode === "reserve" ? "" : sign > 0 ? "+" : "−"}${units}` : "0";
+  const confirmLabel = saving ? "Saving…" : mode === "reserve" ? "Reserve" : mode === "handover" ? "Confirm hand over" : `Confirm ${copy.word}`;
 
   return (
     <>
@@ -350,6 +355,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
         }
       />
       <PageBody
+        className={cn(lines.length > 0 && "max-lg:pb-28")}
         data-scan data-keep={lines.length ? "" : undefined}
         onMouseDown={(e) => {
           const t = e.target as HTMLElement;
@@ -421,7 +427,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
             {mode !== "reserve" && <button
               type="button"
               onClick={() => setShowMore((v) => !v)}
-              className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[12.5px] text-slate-600 hover:bg-slate-100"
+              className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 max-md:min-h-10 text-[12.5px] text-slate-600 hover:bg-slate-100"
               aria-expanded={showMore}
             >
               <CalendarDays className="size-3.5" />
@@ -487,7 +493,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
               )}
               {showMore && mode !== "reserve" && (
                 <>
-                  <Field label="Date" className="w-[160px]">
+                  <Field label="Date" className="w-[160px] max-sm:basis-[calc(50%-6px)]">
                     <Input type="date" value={date} max={today} onChange={(e) => set(() => ({ date: e.target.value }))} />
                   </Field>
                 </>
@@ -508,7 +514,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
             <ScanBarcode className={cn("size-5.5 shrink-0", dir === "IN" ? "text-in" : "text-out")} />
             <input
               ref={scanRef}
-              autoFocus
+              autoFocus={!isTouch()}
               aria-label="Scan a barcode, or search by product name or code"
               placeholder="Scan a barcode, or type a product name or code to search"
               className="h-full min-w-0 flex-1 bg-transparent text-[16px] placeholder:text-slate-400"
@@ -568,13 +574,13 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                       aria-selected={i === hitSel}
                       onMouseDown={(e) => { e.preventDefault(); pickHit(p); }}
                       onMouseMove={() => { if (hitSel !== i || !picking) { setHitSel(i); setPicking(true); } }}
-                      className={cn("flex cursor-pointer items-center gap-3 rounded px-2.5 py-1.5", i === hitSel && "bg-slate-100")}
+                      className={cn("flex cursor-pointer items-center gap-3 rounded px-2.5 py-1.5 max-md:flex-wrap max-md:gap-y-0.5 max-md:py-2.5", i === hitSel && "bg-slate-100")}
                     >
-                      <Code className="w-36 shrink-0 truncate">{p.code}</Code>
-                      <ProductName p={p} className="min-w-0 flex-1 truncate text-[13px]" />
+                      <Code className="w-36 shrink-0 truncate max-md:w-auto">{p.code}</Code>
+                      <ProductName p={p} className="min-w-0 flex-1 truncate text-[13px] max-md:order-first max-md:basis-full max-md:whitespace-normal" />
                       <span className="shrink-0 text-[12px] text-slate-500">{p.brand}</span>
                       {listed && <Badge tone="blue">on list ×{listed.qty}</Badge>}
-                      <span className={cn("w-24 shrink-0 text-right text-[12px] font-medium tabular", have > 0 ? "text-in" : "text-slate-400")}>
+                      <span className={cn("w-24 shrink-0 text-right max-md:ml-auto max-md:w-auto text-[12px] font-medium tabular", have > 0 ? "text-in" : "text-slate-400")}>
                         {have > 0 ? `${have} ${mode === "reserve" ? "free" : "in stock"}` : mode === "reserve" ? "None free" : "Out of stock"}
                       </span>
                     </li>
@@ -618,11 +624,11 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
 
         <div className="flex flex-wrap items-start gap-4">
           {/* Scanned products */}
-          <Card className="min-w-0 flex-[999_1_560px] overflow-hidden">
+          <Card className="min-w-0 flex-[999_1_560px] max-md:basis-full overflow-hidden">
             <CardHeader
               title="Scanned products"
               actions={lines.length > 0 && (
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 max-sm:flex-wrap">
                   <span className="text-[12.5px] text-slate-500">{lines.length} product{lines.length === 1 ? "" : "s"} · {units} unit{units === 1 ? "" : "s"}</span>
                   <div className="relative">
                     <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
@@ -658,7 +664,7 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                 Scan a barcode or QR code to start. Scanning the same product again adds 1 to its quantity. A box barcode like 2P… adds the 2 in the box.
               </EmptyState>
             ) : (
-              <Table>
+              <Table stack>
                 <THead>
                   <tr>
                     <TH className="w-36">Product code</TH>
@@ -677,8 +683,8 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                     const over = dir === "OUT" && l.qty > have;
                     return (
                       <TR key={l.product.id} className={cn(flash?.i === i && "row-flash")} data-flash={flash?.i === i ? flash.n : undefined}>
-                        <TD><Code>{l.product.code}</Code></TD>
-                        <TD>
+                        <TD cell="plain"><Code>{l.product.code}</Code></TD>
+                        <TD cell="title">
                           <ProductName p={l.product} className="font-medium" />
                           {over && mode === "reserve" && <div className="mt-0.5 text-[12px] text-out">{have > 0 ? `Only ${have} free to reserve.` : "None free to reserve."} {now(l.product).balance} in stock, {now(l.product).reserved} already reserved.</div>}
                           {over && mode !== "reserve" && <div className="mt-0.5 text-[12px] text-out">{have > 0 ? `Only ${have} in stock.` : "Not in stock in the register."} Lower the quantity, or use “Sell anyway” if the stock has arrived but isn't entered yet.</div>}
@@ -708,10 +714,10 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                             </div>
                           )}
                         </TD>
-                        <TD align="right" className="text-slate-600">{dir === "OUT" && mode !== "reserve" ? <StockWithReserved p={now(l.product)} /> : have}</TD>
-                        <TD align="center">
-                          <div className={cn("inline-flex h-8 items-stretch overflow-hidden rounded-md border bg-white", over || !l.qty ? "border-out" : "border-slate-200")}>
-                            <button type="button" aria-label="One less" className="grid w-8 cursor-pointer place-items-center text-slate-600 hover:bg-slate-50" onClick={() => setQty(i, Math.max(1, l.qty - 1))}><Minus className="size-3.5" /></button>
+                        <TD align="right" label={mode === "reserve" ? "Free" : dir === "OUT" ? "Stock / reserved" : "Available"} className="text-slate-600">{dir === "OUT" && mode !== "reserve" ? <StockWithReserved p={now(l.product)} /> : have}</TD>
+                        <TD align="center" label="Quantity">
+                          <div className={cn("inline-flex h-8 items-stretch align-middle max-md:h-[42px] overflow-hidden rounded-md border bg-white", over || !l.qty ? "border-out" : "border-slate-200")}>
+                            <button type="button" aria-label="One less" className="grid w-8 max-md:w-11 cursor-pointer place-items-center text-slate-600 hover:bg-slate-50" onClick={() => setQty(i, Math.max(1, l.qty - 1))}><Minus className="size-3.5" /></button>
                             <input
                               type="number"
                               min={1}
@@ -721,11 +727,11 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
                               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); focusScan(); } }}
                               className="w-12 border-x border-slate-200 text-center text-[13px] font-semibold tabular focus:bg-blue-50"
                             />
-                            <button type="button" aria-label="One more" className="grid w-8 cursor-pointer place-items-center text-slate-600 hover:bg-slate-50" onClick={() => setQty(i, l.qty + 1)}><Plus className="size-3.5" /></button>
+                            <button type="button" aria-label="One more" className="grid w-8 max-md:w-11 cursor-pointer place-items-center text-slate-600 hover:bg-slate-50" onClick={() => setQty(i, l.qty + 1)}><Plus className="size-3.5" /></button>
                           </div>
                         </TD>
-                        <TD align="right" className={cn("font-semibold", after < 0 && "text-out")}>{after}</TD>
-                        <TD align="center">
+                        <TD align="right" label="After" className={cn("font-semibold", after < 0 && "text-out")}>{after}</TD>
+                        <TD align="center" cell="corner">
                           <Button variant="ghost" size="icon-sm" aria-label={`Remove ${l.product.code}`} onClick={() => remove(i)}><X /></Button>
                         </TD>
                       </TR>
@@ -737,15 +743,15 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
           </Card>
 
           {/* Summary */}
-          <Card className="sticky top-[68px] flex w-[300px] flex-[1_1_260px] flex-col gap-2.5 p-4">
-            <h2 className="text-[14px] font-semibold">Summary</h2>
+          <Card className="flex w-[300px] lg:sticky lg:top-[68px] flex-[1_1_260px] flex-col gap-2.5 p-4">
+            <h2 ref={summaryRef} className="scroll-mt-16 text-[14px] font-semibold">Summary</h2>
             <Row k="Reason" v={reason || "—"} />
             {rc?.fields.some((f) => f.key === "party") && <Row k={rc.fields.find((f) => f.key === "party")!.label} v={value("party") || "—"} />}
             {mode === "reserve" && <><Row k="Sales executive" v={value("executive") || "—"} /><Row k="Reserved until" v={fmtDate(until)} /></>}
             <Row k="Products" v={String(lines.length)} />
             <div className="mt-1 flex items-baseline justify-between border-t border-slate-200 pt-3">
               <span className="text-[13px] text-slate-500">Total quantity</span>
-              <span className={cn("text-[26px] font-semibold tabular", dir === "IN" ? "text-in" : "text-out")}>{units ? `${mode === "reserve" ? "" : sign > 0 ? "+" : "−"}${units}` : "0"}</span>
+              <span className={cn("text-[26px] font-semibold tabular", dir === "IN" ? "text-in" : "text-out")}>{total}</span>
             </div>
             {overStock.length > 0 && (
               <>
@@ -761,8 +767,8 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
             {badQty && <Callout tone="error">Every quantity must be at least 1.</Callout>}
             {lines.length > 0 && missing.length > 0 && <Callout tone="warn">Fill in {missing.join(" and ")} to confirm.</Callout>}
             {overStock.length === 0 && (
-              <Button variant={tone} size="lg" className="h-11 w-full" disabled={blocked} onClick={() => enqueue(confirm)}>
-                <Check className="size-4.5" />{saving ? "Saving…" : `${mode === "reserve" ? "Reserve" : mode === "handover" ? "Confirm hand over" : `Confirm ${copy.word}`}${units ? ` (${units})` : ""}`}
+              <Button variant={tone} size="lg" className="h-11 w-full max-lg:hidden" disabled={blocked} onClick={() => enqueue(confirm)}>
+                <Check className="size-4.5" />{confirmLabel}{!saving && units ? ` (${units})` : ""}
               </Button>
             )}
             {lines.length > 0 && (
@@ -819,10 +825,24 @@ function StockMovementScreen({ direction, branch }: { direction: Direction; bran
             <p className="flex items-center justify-center gap-1.5 text-center text-[12px] text-slate-500">
               <Info className="size-3.5 shrink-0" />{mode === "reserve" ? "Reserving holds stock; the total doesn't change" : "Stock changes only when you confirm"}
             </p>
-            {overStock.length === 0 && <p className="-mt-1.5 text-center text-[12px] text-slate-500">Shortcut: <Kbd>F2</Kbd></p>}
+            {overStock.length === 0 && <p className="-mt-1.5 max-lg:hidden text-center text-[12px] text-slate-500">Shortcut: <Kbd>F2</Kbd></p>}
           </Card>
         </div>
       </PageBody>
+      {/* Where the summary is below the list, the total and the button stay in sight. */}
+      {lines.length > 0 && (
+        <div className="no-print fixed inset-x-0 bottom-0 z-30 flex items-center gap-3 border-t border-slate-200 bg-white px-4 py-2.5 shadow-[0_-4px_12px_rgb(15_23_42/0.08)] lg:hidden" role="region" aria-label="Confirm">
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className={cn("text-[20px] font-semibold tabular", dir === "IN" ? "text-in" : "text-out")}>{total}</div>
+            <div className={cn("text-[12px]", blocked && !saving ? "text-amber-800" : "text-slate-600")}>
+              {overStock.length > 0 ? `${overStock.length} not enough in stock` : badQty ? "A quantity is missing" : !reason ? "Choose a reason" : missing.length ? `Fill in ${missing.join(" and ")}` : `${lines.length} product${lines.length === 1 ? "" : "s"}`}
+            </div>
+          </div>
+          {overStock.length > 0
+            ? <Button variant="outline" size="lg" className="h-11" onClick={() => summaryRef.current?.scrollIntoView({ block: "start" })}>See options</Button>
+            : <Button variant={tone} size="lg" className="h-11" disabled={blocked} onClick={() => enqueue(confirm)}><Check className="size-4.5" />{confirmLabel}</Button>}
+        </div>
+      )}
       <UnknownBarcodeDialog
         code={unknown}
         onDone={(p) => { setUnknown(null); unknownResolve.current(p); focusScan(); }}

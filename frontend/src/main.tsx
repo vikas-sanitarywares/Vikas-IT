@@ -61,7 +61,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <AuthGate>
           <RouterProvider router={router} />
         </AuthGate>
-        <Toaster position="bottom-right" offset={20} richColors closeButton toastOptions={{ style: { fontFamily: "var(--font-sans)", fontSize: 14 } }} />
+        {/* On a small screen the bottom holds the Confirm button. */}
+        <Toaster position={window.innerWidth < 1024 ? "top-center" : "bottom-right"} offset={20} richColors closeButton toastOptions={{ style: { fontFamily: "var(--font-sans)", fontSize: 14 } }} />
       </TooltipProvider>
     </QueryClientProvider>
   </React.StrictMode>,

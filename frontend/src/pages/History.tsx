@@ -131,10 +131,10 @@ export default function HistoryPage() {
               <ScanInput value={text} onText={setText} placeholder="Search" className="pl-8.5" />
             </div>
           </Field>
-          <Field label="From" className="w-[150px]">
+          <Field label="From" className="w-[150px] max-sm:basis-[calc(50%-6px)]">
             <Input type="date" value={from} max={to || config.data?.today} onChange={(e) => set("from", e.target.value)} />
           </Field>
-          <Field label="To" className="w-[150px]">
+          <Field label="To" className="w-[150px] max-sm:basis-[calc(50%-6px)]">
             <Input type="date" value={to} min={from || undefined} onChange={(e) => set("to", e.target.value)} />
           </Field>
           <Segmented
@@ -151,7 +151,7 @@ export default function HistoryPage() {
           {filtered && (
             <Button variant="ghost" onClick={() => { setText(""); setParams(new URLSearchParams(), { replace: true }); }}>Clear filters</Button>
           )}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:flex-wrap max-sm:*:flex-1">
             <Button variant="outline" asChild><Link to="/stock-count"><ClipboardCheck />Stock count</Link></Button>
             <Button variant="outline" disabled={!total || badRange || preparing} onClick={print}><Printer />{preparing ? "Preparing…" : "Print"}</Button>
             <Button variant="outline" asChild disabled={!total || badRange}>
@@ -180,13 +180,14 @@ export default function HistoryPage() {
             <EmptyState icon={HistoryIcon} title={filtered ? "No movements match these filters" : "No stock movements yet"} />
           ) : (
             <>
-              <Table wrapperClassName={cn("max-h-[calc(100vh-215px)]", history.isFetching && "opacity-70")}>
+              <Table stack wrapperClassName={cn("max-h-[calc(100vh-215px)]", history.isFetching && "opacity-70")}>
                 <THead>
                   <tr>
                     {isAdmin && (
-                      <TH className="w-10">
+                      <TH keep className="w-10">
                         <Checkbox checked={allPicked ? true : picked.size > 0 ? "indeterminate" : false} disabled={selectingAll || (!pageRows.length && pages === 1)} onCheckedChange={toggleAll}
                           aria-label="Select all entries matching these filters" title="Select all entries matching these filters" />
+                        <span className="md:hidden">Select all</span>
                       </TH>
                     )}
                     <TH className="w-28">Date</TH>
@@ -204,22 +205,22 @@ export default function HistoryPage() {
                       <React.Fragment key={m.id}>
                       <TR className={cn("cursor-pointer hover:bg-slate-50", picked.has(m.id) && "bg-out-soft/60")} onClick={() => navigate(`/inventory/${m.product_id}`)}>
                         {isAdmin && (
-                          <TD onClick={(e) => e.stopPropagation()}>
+                          <TD cell="pick" onClick={(e) => e.stopPropagation()}>
                             {!isReservation(m) && <Checkbox checked={picked.has(m.id)} onCheckedChange={() => toggle(m)} aria-label={`Select entry ${m.code} ${fmtDate(m.date)}`} />}
                           </TD>
                         )}
-                        <TD className="whitespace-nowrap tabular text-slate-600">{fmtDate(m.date)}</TD>
-                        <TD>
+                        <TD cell="plain" className="whitespace-nowrap tabular text-slate-600">{fmtDate(m.date)}</TD>
+                        <TD cell="title">
                           <ProductName p={m} className="font-medium" />
                           <Code className="ml-2 text-slate-500">{m.code}</Code>
                         </TD>
-                        {!branch && <TD>{m.branch}</TD>}
-                        <TD>
+                        {!branch && <TD label="Branch">{m.branch}</TD>}
+                        <TD cell="plain">
                           <MovementDirection m={m} />
                         </TD>
-                        <TD><ReasonText m={m} /></TD>
-                        <TD align="right"><MovementQty m={m} /></TD>
-                        <TD className="text-slate-600">
+                        <TD cell="plain"><ReasonText m={m} /></TD>
+                        <TD align="right" label="Qty"><MovementQty m={m} /></TD>
+                        <TD cell="wide" className="text-slate-600">
                           {m.counted !== undefined ? <>Counted by {m.party} · register showed {m.register}</> : m.party || <span className="text-slate-400">—</span>}
                           {m.executive && <span className="text-slate-400"> · Sales executive {m.executive}</span>}
                           {m.voucher_no && <span className="text-slate-400"> · {m.voucher_no}</span>}
@@ -236,7 +237,7 @@ export default function HistoryPage() {
                   })}
                 </TBody>
               </Table>
-              <div className="flex items-center justify-between border-t border-slate-200 px-4 py-2.5 text-[12.5px] text-slate-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-2.5 text-[12.5px] text-slate-500">
                 <span>
                   Showing <b className="text-slate-900">{fmtNum((page - 1) * PAGE + 1)}–{fmtNum(Math.min(page * PAGE, total))}</b> of <b className="text-slate-900">{fmtNum(total)}</b> movements
                 </span>

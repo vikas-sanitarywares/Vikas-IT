@@ -117,7 +117,7 @@ export default function ProductPage() {
             </div>
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="flex min-w-0 flex-col gap-1.5">
-                <h1 className="text-[22px] font-semibold tracking-tight"><ProductName p={p} /></h1>
+                <h1 className="text-[22px] max-sm:text-[18px] font-semibold tracking-tight"><ProductName p={p} /></h1>
                 <div className="flex flex-wrap items-center gap-2 text-[13px] text-slate-600">
                   <Badge><Code className="text-[11.5px]">{p.code}</Code></Badge>
                   <span>{p.brand}</span><span className="text-slate-300">·</span><span>Unit: {p.unit}</span>
@@ -125,31 +125,31 @@ export default function ProductPage() {
                   <StockBadge balance={p.balance} />
                 </div>
               </div>
-              <div className="no-print flex items-center gap-2">
+              <div className="no-print flex flex-wrap items-center gap-2">
                 {!isViewer && <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil />Edit product details</Button>}
                 {canDeleteProduct && <Button variant="outline" size="sm" className="text-out hover:bg-out-soft hover:text-out" onClick={() => setAskDeleteProduct(true)}><Trash2 />Delete product</Button>}
               </div>
             </div>
 
-            <Card className="print-plain flex flex-wrap items-center gap-x-7 gap-y-3 px-5 py-4">
-              <div className="border-r border-slate-200 pr-7"><Figure label={p.reserved ? "In stock now" : "Available now"} value={p.balance} big /></div>
+            <Card className="print-plain flex flex-wrap items-center gap-x-7 gap-y-3 px-5 py-4 max-sm:gap-x-4 max-sm:px-4">
+              <div className="border-r border-slate-200 pr-7 max-sm:pr-4"><Figure label={p.reserved ? "In stock now" : "Available now"} value={p.balance} big /></div>
               {p.reserved > 0 && (
-                <div className="flex gap-7 border-r border-slate-200 pr-7">
+                <div className="flex gap-7 border-r border-slate-200 pr-7 max-sm:gap-4 max-sm:border-0 max-sm:pr-0">
                   <div className="flex flex-col gap-0.5">
                     <span className="text-[12px] text-slate-500">Reserved</span>
                     {isViewer ? <span className="text-[19px] font-semibold tabular text-amber-700">{fmtNum(p.reserved)}</span> : (
-                      <button type="button" className="cursor-pointer rounded bg-amber-100 px-2 text-[19px] font-semibold tabular text-amber-800 hover:bg-amber-200" aria-label={`${p.reserved} reserved. Show who for`} onClick={() => setShowReserved(true)}>{fmtNum(p.reserved)}</button>
+                      <button type="button" className="max-md:relative max-md:after:absolute max-md:after:-inset-2.5 cursor-pointer rounded bg-amber-100 px-2 text-[19px] font-semibold tabular text-amber-800 hover:bg-amber-200" aria-label={`${p.reserved} reserved. Show who for`} onClick={() => setShowReserved(true)}>{fmtNum(p.reserved)}</button>
                     )}
                   </div>
                   <Figure label="Free to sell" value={Math.max(p.balance - p.reserved, 0)} />
                 </div>
               )}
               <Figure label="Opening stock" value={p.opening} />
-              <span className="text-[18px] text-slate-400">+</span>
+              <span className="text-[18px] text-slate-400 max-sm:hidden">+</span>
               <Figure label="Total stock in" value={p.stock_in} tone="in" />
-              <span className="text-[18px] text-slate-400">−</span>
+              <span className="text-[18px] text-slate-400 max-sm:hidden">−</span>
               <Figure label="Total stock out" value={p.stock_out} tone="out" />
-              <span className="text-[18px] text-slate-400">=</span>
+              <span className="text-[18px] text-slate-400 max-sm:hidden">=</span>
               <Figure label="In stock" value={p.balance} />
             </Card>
 
@@ -157,28 +157,28 @@ export default function ProductPage() {
             {p.by_branch && (
               <Card className="print-plain overflow-hidden">
                 <CardHeader title="Stock in each branch" />
-                <Table>
+                <Table stack>
                   <THead>
                     <tr><TH>Branch</TH><TH align="right" className="w-44">In (with opening)</TH><TH align="right" className="w-28">Out</TH><TH align="right" className="w-28">Reserved</TH><TH align="right" className="w-32">In stock now</TH></tr>
                   </THead>
                   <TBody>
                     {p.by_branch.map((b) => (
                       <TR key={b.branch}>
-                        <TD className="font-medium">{b.branch}</TD>
-                        <TD align="right" className="tabular text-slate-600">{fmtNum(b.stock_in)}</TD>
-                        <TD align="right" className="tabular text-slate-600">{fmtNum(b.stock_out)}</TD>
-                        <TD align="right" className={cn("tabular", b.reserved ? "font-semibold text-amber-700" : "text-slate-400")}>{fmtNum(b.reserved)}</TD>
-                        <TD align="right" className={cn("font-semibold tabular", b.balance < 0 ? "text-out" : b.balance === 0 && "text-slate-400")}>{fmtNum(b.balance)}</TD>
+                        <TD cell="title" className="font-medium">{b.branch}</TD>
+                        <TD align="right" label="In" className="tabular text-slate-600">{fmtNum(b.stock_in)}</TD>
+                        <TD align="right" label="Out" className="tabular text-slate-600">{fmtNum(b.stock_out)}</TD>
+                        <TD align="right" label="Reserved" className={cn("tabular", b.reserved ? "font-semibold text-amber-700" : "text-slate-400")}>{fmtNum(b.reserved)}</TD>
+                        <TD align="right" label="In stock" className={cn("font-semibold tabular", b.balance < 0 ? "text-out" : b.balance === 0 && "text-slate-400")}>{fmtNum(b.balance)}</TD>
                       </TR>
                     ))}
                   </TBody>
                   <TFoot>
                     <tr>
-                      <TD className="font-semibold">All branches</TD>
-                      <TD align="right" className="tabular">{fmtNum(p.by_branch.reduce((n, b) => n + b.stock_in, 0))}</TD>
-                      <TD align="right" className="tabular">{fmtNum(p.by_branch.reduce((n, b) => n + b.stock_out, 0))}</TD>
-                      <TD align="right" className="tabular">{fmtNum(p.reserved)}</TD>
-                      <TD align="right" className="font-bold tabular">{fmtNum(p.balance)}</TD>
+                      <TD cell="title" className="font-semibold">All branches</TD>
+                      <TD align="right" label="In" className="tabular">{fmtNum(p.by_branch.reduce((n, b) => n + b.stock_in, 0))}</TD>
+                      <TD align="right" label="Out" className="tabular">{fmtNum(p.by_branch.reduce((n, b) => n + b.stock_out, 0))}</TD>
+                      <TD align="right" label="Reserved" className="tabular">{fmtNum(p.reserved)}</TD>
+                      <TD align="right" label="In stock" className="font-bold tabular">{fmtNum(p.balance)}</TD>
                     </tr>
                   </TFoot>
                 </Table>
@@ -198,10 +198,10 @@ export default function ProductPage() {
                 }
               />
               <div className="no-print flex flex-wrap items-end gap-2.5 border-b border-slate-200 px-4 py-3">
-                <Field label="From" className="w-[150px]">
+                <Field label="From" className="w-[150px] max-sm:basis-[calc(50%-6px)]">
                   <Input type="date" value={from} max={to || undefined} onChange={(e) => setP({ from: e.target.value })} />
                 </Field>
-                <Field label="To" className="w-[150px]">
+                <Field label="To" className="w-[150px] max-sm:basis-[calc(50%-6px)]">
                   <Input type="date" value={to} min={from || undefined} onChange={(e) => setP({ to: e.target.value })} />
                 </Field>
                 <Segmented<Preset | "custom">
@@ -209,12 +209,12 @@ export default function ProductPage() {
                   onChange={(v) => { if (v !== "custom") { const [f, t] = presetRange(v, today); setP({ from: f, to: t }); } }}
                   options={[...PRESETS.map((x) => ({ value: x.id as Preset | "custom", label: x.label })), ...(preset ? [] : [{ value: "custom" as const, label: "Custom" }])]}
                 />
-                <Field label="Show" className="w-[160px]">
+                <Field label="Show" className="w-[160px] max-sm:basis-[calc(50%-6px)]">
                   <Select ariaLabel="Show movements" value={show} onValueChange={(v) => setP({ show: v })}
                     options={[{ value: "", label: "All movements" }, { value: "IN", label: "Only receipts (in)" }, { value: "OUT", label: "Only issues (out)" }]} />
                 </Field>
                 <Segmented
-                  className="ml-auto"
+                  className="ml-auto max-sm:ml-0"
                   value={view}
                   onChange={(v) => setP({ view: v })}
                   options={[{ value: "simple", label: "Simple" }, { value: "detailed", label: <><FileSpreadsheet />Detailed (as Excel report)</> }]}
@@ -237,7 +237,7 @@ export default function ProductPage() {
                     {L!.closing !== p.balance && <span className="font-medium">Available now <b className="tabular">{p.balance}</b></span>}
                     <span className="no-print ml-auto inline-flex items-center gap-1.5 text-slate-500"><Info className="size-3.5" />Dates only filter this view; stock is not changed</span>
                   </div>
-                  <Table className="max-xl:[&_td]:px-2 max-xl:[&_th]:px-2">
+                  <Table {...(detailed ? { scroll: true as const } : { stack: true })} className="max-xl:[&_td]:px-2 max-xl:[&_th]:px-2">
                     <THead>
                       <tr>
                         {detailed && <TH align="right" className="w-12">SNo</TH>}
@@ -265,12 +265,12 @@ export default function ProductPage() {
                     <TBody>
                       {showBf && (
                         <TR className="bg-slate-50/70 text-slate-600 italic">
-                          {detailed && <TD align="right">1</TD>}
-                          <TD className="tabular">{fmtDate(from)}</TD>
-                          {detailed ? (<><TD /><TD /><TD /><TD className="whitespace-nowrap">Balance b/f</TD></>) : (<><TD>Balance b/f</TD><TD /><TD>Stock at the start of the period</TD><TD /></>)}
-                          <TD align="right">{detailed && L!.balance_bf ? L!.balance_bf : ""}</TD>
-                          <TD />
-                          <TD align="right" className="font-semibold not-italic text-slate-900">{L!.balance_bf}</TD>
+                          {detailed && <TD align="right" cell="plain">1</TD>}
+                          <TD cell="title" className="tabular">{fmtDate(from)}</TD>
+                          {detailed ? (<><TD cell="plain" /><TD cell="plain" /><TD cell="plain" /><TD cell="plain" className="whitespace-nowrap">Balance b/f</TD></>) : (<><TD cell="plain">Balance b/f</TD><TD cell="plain" /><TD cell="plain">Stock at the start of the period</TD><TD cell="plain" /></>)}
+                          <TD align="right" cell="plain">{detailed && L!.balance_bf ? L!.balance_bf : ""}</TD>
+                          <TD cell="plain" />
+                          <TD align="right" label="Balance" className="font-semibold not-italic text-slate-900">{L!.balance_bf}</TD>
                         </TR>
                       )}
                       {L!.rows.length === 0 && (
@@ -282,22 +282,22 @@ export default function ProductPage() {
                         const before = out ? r.balance + r.qty : r.balance - r.qty;   // stock just before this entry
                         return (
                             <TR key={r.id} className={cn("cursor-pointer hover:bg-slate-50", r.counted !== undefined && "bg-amber-50/50")} onClick={() => setOpen(r.id)}>
-                              {detailed && <TD align="right" className="text-slate-500">{sno}</TD>}
-                              <TD className="whitespace-nowrap tabular">
-                                <button type="button" title="Show the details" className="cursor-pointer font-medium text-blue-700 hover:underline print:text-inherit" onClick={(e) => { e.stopPropagation(); setOpen(r.id); }}>{fmtDate(r.date)}</button>
+                              {detailed && <TD align="right" cell="plain" className="text-slate-500">{sno}</TD>}
+                              <TD cell="title" className="whitespace-nowrap tabular">
+                                <button type="button" title="Show the details" className="max-md:relative max-md:after:absolute max-md:after:-inset-2.5 cursor-pointer font-medium text-blue-700 hover:underline print:text-inherit" onClick={(e) => { e.stopPropagation(); setOpen(r.id); }}>{fmtDate(r.date)}</button>
                               </TD>
                               {detailed ? (
                                 <>
-                                  <TD>{r.voucher_no}</TD>
-                                  <TD>{r.branch}</TD>
-                                  <TD>{r.type === "OPENING" ? "Opening stock" : r.counted !== undefined ? `Stock count by ${r.party}: counted ${r.counted}` : r.party}{r.early && <span className="ml-1.5"><EarlyBadge /></span>}{r.edited && <span className="ml-1.5"><EditedBadge /></span>}</TD>
-                                  <TD>{p.unit}</TD>
+                                  <TD cell="plain">{r.voucher_no}</TD>
+                                  <TD cell="plain">{r.branch}</TD>
+                                  <TD cell="plain">{r.type === "OPENING" ? "Opening stock" : r.counted !== undefined ? `Stock count by ${r.party}: counted ${r.counted}` : r.party}{r.early && <span className="ml-1.5"><EarlyBadge /></span>}{r.edited && <span className="ml-1.5"><EditedBadge /></span>}</TD>
+                                  <TD cell="plain">{p.unit}</TD>
                                 </>
                               ) : (
                                 <>
-                                  <TD><ReasonText m={r} /></TD>
-                                  <TD className="font-medium">{r.branch}</TD>
-                                  <TD className="text-slate-700">
+                                  <TD cell="plain"><ReasonText m={r} /></TD>
+                                  <TD cell="plain" className="font-medium">{r.branch}</TD>
+                                  <TD cell="wide" className="text-slate-700">
                                     {r.counted !== undefined && r.party ? <>Counted by {r.party}</> : r.party || (r.type === "OPENING" ? "" : <span className="text-slate-400">—</span>)}
                                     {r.counted !== undefined && <span className="text-slate-500"> · register showed {r.register}</span>}
                                     {r.voucher_no && <span className="text-slate-500"> · {r.voucher_no}</span>}
@@ -305,10 +305,10 @@ export default function ProductPage() {
                                   </TD>
                                 </>
                               )}
-                              {!detailed && <TD align="right" className={cn("tabular text-slate-500", before < 0 && "text-out")}>{before}</TD>}
-                              <TD align="right" className="font-semibold text-in">{out ? "" : `+${r.qty}`}</TD>
-                              <TD align="right" className="font-semibold text-out">{out ? `−${r.qty}` : ""}</TD>
-                              <TD align="right" className={cn("font-bold text-slate-900", r.balance < 0 && "text-out")}>{r.balance}</TD>
+                              {!detailed && <TD align="right" label="Balance b/f" className={cn("tabular text-slate-500", before < 0 && "text-out")}>{before}</TD>}
+                              <TD align="right" label={out ? undefined : "Receipt"} cell="plain" className="font-semibold text-in">{out ? "" : `+${r.qty}`}</TD>
+                              <TD align="right" label={out ? "Issue" : undefined} cell="plain" className="font-semibold text-out">{out ? `−${r.qty}` : ""}</TD>
+                              <TD align="right" label="Balance" className={cn("font-bold text-slate-900", r.balance < 0 && "text-out")}>{r.balance}</TD>
                             </TR>
                         );
                       })}
@@ -316,10 +316,10 @@ export default function ProductPage() {
                     <TFoot>
                       <tr>
                         <TD colSpan={colCount - (detailed ? 3 : 4)}>Total · closing balance {L!.closing}</TD>
-                        {!detailed && <TD align="right" className="text-slate-600">{L!.balance_bf}</TD>}
-                        <TD align="right" className="text-in">{L!.total_receipts}</TD>
-                        <TD align="right" className="text-out">{L!.total_issues}</TD>
-                        <TD align="right">{L!.closing}</TD>
+                        {!detailed && <TD align="right" label="Balance b/f" className="text-slate-600">{L!.balance_bf}</TD>}
+                        <TD align="right" label="Receipts" className="text-in">{L!.total_receipts}</TD>
+                        <TD align="right" label="Issues" className="text-out">{L!.total_issues}</TD>
+                        <TD align="right" label="Closing" className="max-md:hidden">{L!.closing}</TD>
                       </tr>
                     </TFoot>
                   </Table>

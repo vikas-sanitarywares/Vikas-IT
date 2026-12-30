@@ -1,10 +1,14 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-export function Table({ className, wrapperClassName, ...props }: React.TableHTMLAttributes<HTMLTableElement> & { wrapperClassName?: string }) {
+/** Choose what a phone does with the table: `stack` turns each row into a card (name every cell
+ *  with `label` or `cell`), `scroll` keeps the table and lets it move sideways. See index.css. */
+type Phone = { stack: boolean; scroll?: undefined } | { scroll: true; stack?: undefined };
+
+export function Table({ className, wrapperClassName, stack, scroll: _, ...props }: React.TableHTMLAttributes<HTMLTableElement> & { wrapperClassName?: string } & Phone) {
   return (
-    <div className={cn("relative w-full overflow-auto", wrapperClassName)}>
-      <table className={cn("w-full caption-bottom border-separate border-spacing-0 text-[13px]", className)} {...props} />
+    <div data-table className={cn("relative w-full overflow-auto", wrapperClassName)}>
+      <table className={cn("w-full caption-bottom border-separate border-spacing-0 text-[13px]", stack && "stack", className)} {...props} />
     </div>
   );
 }
@@ -23,10 +27,12 @@ export function TR({ className, ...p }: React.HTMLAttributes<HTMLTableRowElement
   return <tr className={cn("group/row", className)} {...p} />;
 }
 
-export function TH({ className, align, ...p }: React.ThHTMLAttributes<HTMLTableCellElement> & { align?: "left" | "right" | "center" }) {
+/** `keep`: also shown above the cards on a phone (sorting, select all). */
+export function TH({ className, align, keep, ...p }: React.ThHTMLAttributes<HTMLTableCellElement> & { align?: "left" | "right" | "center"; keep?: boolean }) {
   return (
     <th
       scope="col"
+      data-keep={keep ? "" : undefined}
       className={cn(
         "h-9 whitespace-nowrap border-b border-slate-200 bg-slate-50 px-3 text-left text-[12px] font-medium text-slate-500",
         align === "right" && "text-right",
@@ -38,9 +44,13 @@ export function TH({ className, align, ...p }: React.ThHTMLAttributes<HTMLTableC
   );
 }
 
-export function TD({ className, align, ...p }: React.TdHTMLAttributes<HTMLTableCellElement> & { align?: "left" | "right" | "center" }) {
+/** On a phone's card: `label` names the value; `cell` places it. title = first line, pick = before it,
+ *  corner = after it, wide = a line of its own. */
+export function TD({ className, align, label, cell, ...p }: React.TdHTMLAttributes<HTMLTableCellElement> & { align?: "left" | "right" | "center"; label?: string; cell?: "title" | "pick" | "corner" | "wide" | "plain" }) {
   return (
     <td
+      data-label={label}
+      data-cell={cell}
       className={cn(
         "border-b border-slate-100 px-3 py-2 align-middle",
         align === "right" && "text-right tabular",
